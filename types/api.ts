@@ -1,0 +1,21 @@
+export type ApiErrorCode =
+  | "VALIDATION_ERROR"
+  | "OLLAMA_UNREACHABLE"
+  | "OLLAMA_TIMEOUT"
+  | "MODEL_NOT_FOUND"
+  | "PULL_FAILED"
+  | "CANCELLED"
+  | "DELETE_FAILED"
+  | "VISION_NOT_SUPPORTED"
+  | "NOT_FOUND"
+  | "INTERNAL_ERROR";
+
+export interface ApiError {
+  code: ApiErrorCode;
+  message: string;
+  details?: unknown;
+}
+
+export type ApiResponse<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: ApiError };

@@ -1,0 +1,30 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: hearth-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  hearth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hearth-app
+    restart: unless-stopped
+    depends_on:
+      - ollama
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=file:/app/data/hearth.db
+      - OLLAMA_BASE_URL=http://ollama:11434
+    volumes:
+      - hearth_data:/app/data
+
+volumes:
+  hearth_data:
+  ollama_data:

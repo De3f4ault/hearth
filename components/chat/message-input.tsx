@@ -1,0 +1,878 @@
+"use client";
+
+import type { ChatStatus, FileUIPart } from "ai";
+import {
+  AlertTriangle,
+  ArrowUp,
+  Brain,
+  FileText,
+  Paperclip,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import Link from "next/link";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import { cn } from "@/lib/utils";
+import type { SerializedModel } from "@/types/ollama";
+import { ModelSelector } from "./model-selector";
+import { StopButton } from "./stop-button";
+
+interface PastedChunk {
+  id: string;
+  content: string;
+  previewTitle: string;
+}
+
+interface AttachedImage {
+  id: string;
+  filename: string;
+  mediaType: string;
+  url: string;
+}
+
+interface AttachedTextFile {
+  id: string;
+  filename: string;
+  extension: string;
+  sizeBytes: number;
+  content: string;
+}
+
+const PASTE_CHAR_THRESHOLD = 400;
+const PASTE_LINE_THRESHOLD = 8;
+const MAX_TEXT_FILE_BYTES = 512 * 1024;
+
+const TEXT_FILE_EXTENSIONS = new Set([
+  "txt",
+  "md",
+  "json",
+  "csv",
+  "py",
+  "js",
+  "jsx",
+  "ts",
+  "tsx",
+  "html",
+  "css",
+  "sql",
+  "yaml",
+  "yml",
+  "xml",
+  "sh",
+  "log",
+  "toml",
+  "ini",
+  "cfg",
+  "conf",
+  "rst",
+  "r",
+  "lua",
+  "pl",
+  "rb",
+  "php",
+  "java",
+  "go",
+  "rs",
+  "kt",
+  "swift",
+  "c",
+  "cpp",
+  "h",
+  "hpp",
+  "m",
+  "scala",
+  "graphql",
+  "proto",
+]);
+
+const SPECIAL_FILENAMES = new Set([
+  "dockerfile",
+  "makefile",
+  "rakefile",
+  "gemfile",
+  "procfile",
+  ".gitignore",
+  ".gitattributes",
+  ".env",
+  ".env.example",
+  ".dockerignore",
+  ".npmignore",
+  "license",
+  "readme",
+  "changelog",
+]);
+
+const EXT_TO_LANG: Record<string, string> = {
+  py: "python",
+  js: "javascript",
+  jsx: "jsx",
+  ts: "typescript",
+  tsx: "tsx",
+  md: "markdown",
+  sh: "bash",
+  yml: "yaml",
+  toml: "toml",
+  ini: "ini",
+  cfg: "ini",
+  conf: "ini",
+  rst: "rest",
+  r: "r",
+  lua: "lua",
+  pl: "perl",
+  rb: "ruby",
+  php: "php",
+  java: "java",
+  go: "go",
+  rs: "rust",
+  kt: "kotlin",
+  swift: "swift",
+  c: "c",
+  cpp: "cpp",
+  h: "c",
+  hpp: "cpp",
+  m: "objectivec",
+  scala: "scala",
+  graphql: "graphql",
+  proto: "protobuf",
+};
+
+function getExtension(filename: string): string {
+  const parts = filename.toLowerCase().split(".");
+  return parts.length > 1 ? parts[parts.length - 1] : "";
+}
+
+function isSupportedTextFile(file: File): boolean {
+  if (file.type.startsWith("text/") || file.type === "application/json") {
+    return true;
+  }
+  const lowerName = file.name.toLowerCase();
+  if (SPECIAL_FILENAMES.has(lowerName)) return true;
+  return TEXT_FILE_EXTENSIONS.has(getExtension(file.name));
+}
+
+function formatAttachedFileBlock(file: AttachedTextFile): string {
+  const lang = EXT_TO_LANG[file.extension] ?? file.extension;
+  const fence = file.content.includes("```") ? "````" : "```";
+  return `[File: ${file.filename}]\n${fence}${lang}\n${file.content.trimEnd()}\n${fence}`;
+}
+
+function formatBytesLabel(chars: number): string {
+  const kb = chars / 1024;
+  return kb >= 1 ? `${kb.toFixed(1)} KB` : `${chars} B`;
+}
+
+interface MessageInputProps {
+  input: string;
+  onInputChange: (value: string) => void;
+  onSubmit: (composedText?: string, files?: FileUIPart[]) => void;
+  onStop: () => void;
+  status: ChatStatus;
+  selectedModel: string;
+  onModelChange: (modelName: string) => void;
+  availableModels: SerializedModel[];
+  selectedProvider?: string;
+  supportsThinking: boolean;
+  supportsVision?: boolean;
+  effectiveNumCtx?: number;
+  onUpdateNumCtx?: (numCtx: number) => void;
+  thinkEnabled: boolean;
+  onThinkChange: (enabled: boolean) => void;
+  isOllamaReachable: boolean;
+  isCheckingHealth: boolean;
+  onRecheckHealth: () => void;
+  isCreatingConversation: boolean;
+  isRecoveringStream?: boolean;
+  isEditingPrompt?: boolean;
+  onCancelEdit?: () => void;
+  onOpenFilePreview?: (file: ParsedAttachedFile) => void;
+}
+
+export function MessageInput({
+  input,
+  onInputChange,
+  onSubmit,
+  onStop,
+  status,
+  selectedModel,
+  onModelChange,
+  availableModels,
+  selectedProvider,
+  supportsThinking,
+  supportsVision = false,
+  effectiveNumCtx = 4096,
+  onUpdateNumCtx,
+  thinkEnabled,
+  onThinkChange,
+  isOllamaReachable,
+  isCheckingHealth,
+  onRecheckHealth,
+  isCreatingConversation,
+  isRecoveringStream = false,
+  isEditingPrompt = false,
+  onCancelEdit,
+  onOpenFilePreview,
+}: MessageInputProps) {
+  const [pastedChunks, setPastedChunks] = useState<PastedChunk[]>([]);
+  const [previewChunk, setPreviewChunk] = useState<PastedChunk | null>(null);
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<AttachedTextFile[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dismissedCtxSignature, setDismissedCtxSignature] = useState<
+    string | null
+  >(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  function autoResizeTextarea(el: HTMLTextAreaElement) {
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
+    el.style.overflowY = el.scrollHeight > 192 ? "auto" : "hidden";
+  }
+
+  useLayoutEffect(() => {
+    if (textareaRef.current) {
+      autoResizeTextarea(textareaRef.current);
+    }
+  }, [input]);
+
+  const isGenerating =
+    status === "submitted" || status === "streaming" || isRecoveringStream;
+  const hasModel = selectedModel.trim().length > 0;
+  const hasUnsupportedImages = attachedImages.length > 0 && !supportsVision;
+  const hasContent =
+    input.trim().length > 0 ||
+    pastedChunks.length > 0 ||
+    attachedImages.length > 0 ||
+    attachedFiles.length > 0;
+  const canSend =
+    hasContent &&
+    hasModel &&
+    !isGenerating &&
+    !isCreatingConversation &&
+    !hasUnsupportedImages;
+
+  const isOllamaProvider = (selectedProvider ?? "ollama") === "ollama";
+  const draftCharCount =
+    input.trim().length +
+    attachedFiles.reduce((sum, f) => sum + f.content.length + 24, 0) +
+    pastedChunks.reduce((sum, c) => sum + c.content.length + 24, 0);
+  const estimatedTokens = Math.ceil(draftCharCount / 4);
+  const ctxSignature = `${selectedModel}|${attachedFiles.length}|${pastedChunks.length}`;
+  const showOllamaContextBanner =
+    isOllamaProvider &&
+    hasModel &&
+    draftCharCount > 0 &&
+    estimatedTokens > effectiveNumCtx * 0.8 &&
+    dismissedCtxSignature !== ctxSignature;
+
+  function processImageFiles(files: FileList | File[]) {
+    const imageFiles = Array.from(files).filter((file) =>
+      file.type.startsWith("image/")
+    );
+    if (imageFiles.length === 0) return;
+
+    if (!supportsVision) {
+      toast.error(
+        `Model ${selectedModel || "selected"} does not support images.`
+      );
+      return;
+    }
+
+    for (const file of imageFiles) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== "string") return;
+        const dataUrl = reader.result;
+        setAttachedImages((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            filename: file.name || "image.png",
+            mediaType: file.type,
+            url: dataUrl,
+          },
+        ]);
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  function processTextFiles(files: FileList | File[]) {
+    const candidates = Array.from(files).filter(
+      (file) => !file.type.startsWith("image/")
+    );
+    for (const file of candidates) {
+      if (!isSupportedTextFile(file)) {
+        toast.error(`Unsupported file type: ${file.name}`);
+        continue;
+      }
+      if (file.size > MAX_TEXT_FILE_BYTES) {
+        toast.error(`"${file.name}" exceeds the 512 KB text upload limit.`);
+        continue;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== "string") return;
+        const content = reader.result;
+        if (content.includes("\u0000")) {
+          toast.error(`"${file.name}" appears to be a binary file.`);
+          return;
+        }
+        const ext = getExtension(file.name);
+        setAttachedFiles((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            filename: file.name,
+            extension: ext,
+            sizeBytes: file.size,
+            content,
+          },
+        ]);
+      };
+      reader.readAsText(file);
+    }
+  }
+
+  function submitComposed() {
+    if (!canSend) return;
+    const imageParts: FileUIPart[] | undefined =
+      attachedImages.length > 0
+        ? attachedImages.map((img) => ({
+            type: "file",
+            mediaType: img.mediaType,
+            filename: img.filename,
+            url: img.url,
+          }))
+        : undefined;
+
+    const fileBlocks = attachedFiles.map(formatAttachedFileBlock);
+    const pastedBlocks = pastedChunks
+      .filter((c) => c.content.trim().length > 0)
+      .map((c) => {
+        const fence = c.content.includes("```") ? "````" : "```";
+        return `[Pasted: ${c.previewTitle}]\n${fence}text\n${c.content.trimEnd()}\n${fence}`;
+      });
+    const sections = [...fileBlocks, ...pastedBlocks];
+
+    let composed: string | undefined;
+    if (sections.length > 0) {
+      if (input.trim()) sections.push(input.trim());
+      composed = sections.join("\n\n");
+    }
+
+    const textForEstimate = composed ?? input.trim();
+    if (!isOllamaProvider && textForEstimate.length > 0) {
+      const sendTokens = Math.ceil(textForEstimate.length / 4);
+      if (sendTokens > 200_000) {
+        const approxK = Math.round(sendTokens / 1000);
+        toast.warning(
+          `This content is ~${approxK}k tokens. Cloud providers charge per token — this may be expensive.`
+        );
+      }
+    }
+
+    setAttachedFiles([]);
+    setPastedChunks([]);
+    setAttachedImages([]);
+    setDismissedCtxSignature(null);
+    onSubmit(composed, imageParts);
+  }
+
+  function handleFormSubmit(e: FormEvent) {
+    e.preventDefault();
+    submitComposed();
+  }
+
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const pastedFiles = Array.from(e.clipboardData.files ?? []).filter((f) =>
+      f.type.startsWith("image/")
+    );
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      processImageFiles(pastedFiles);
+      return;
+    }
+
+    const pasted = e.clipboardData.getData("text");
+    if (!pasted) return;
+    const lineCount = pasted.split("\n").length;
+    if (
+      pasted.length <= PASTE_CHAR_THRESHOLD &&
+      lineCount <= PASTE_LINE_THRESHOLD
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const firstLine = pasted
+      .split("\n")
+      .map((l) => l.trim())
+      .find(Boolean);
+    const previewTitle = firstLine
+      ? firstLine.slice(0, 32)
+      : "Pasted text";
+    setPastedChunks((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        content: pasted,
+        previewTitle,
+      },
+    ]);
+  }
+
+  function handleInlinePaste(chunk: PastedChunk) {
+    setPastedChunks((prev) => prev.filter((c) => c.id !== chunk.id));
+    onInputChange(input ? `${input}\n${chunk.content}` : chunk.content);
+    setPreviewChunk(null);
+  }
+
+  function handleDragOver(e: DragEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!isDragging) setIsDragging(true);
+  }
+
+  function handleDragLeave(e: DragEvent<HTMLFormElement>) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setIsDragging(false);
+  }
+
+  function handleDrop(e: DragEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files?.length) {
+      processImageFiles(e.dataTransfer.files);
+      processTextFiles(e.dataTransfer.files);
+    }
+  }
+
+  function handleAttachmentInputChange(e: ChangeEvent<HTMLInputElement>) {
+    if (e.target.files?.length) {
+      processImageFiles(e.target.files);
+      processTextFiles(e.target.files);
+    }
+    e.target.value = "";
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Escape" && isEditingPrompt && onCancelEdit) {
+      e.preventDefault();
+      onCancelEdit();
+      return;
+    }
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      e.preventDefault();
+      submitComposed();
+    }
+  }
+
+  return (
+    <>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background via-background/90 to-transparent px-4 pt-6 pb-3">
+        <div className="pointer-events-auto mx-auto w-full max-w-3xl space-y-2">
+          {!isCheckingHealth && !isOllamaReachable ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                <span>
+                  Ollama appears offline. Check{" "}
+                  <Link
+                    href="/settings"
+                    className="underline underline-offset-2"
+                  >
+                    Settings
+                  </Link>{" "}
+                  or start your local Ollama daemon.
+                </span>
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={onRecheckHealth}
+                className="gap-1 text-xs"
+              >
+                <RefreshCw className="size-3" />
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {attachedImages.length > 0 ? (
+            <div className="flex flex-row-reverse flex-wrap justify-start gap-2 px-1">
+              {attachedImages.map((img) => (
+                <div
+                  key={img.id}
+                  className="animate-in fade-in-0 zoom-in-95 duration-150 group relative inline-flex items-center gap-2 rounded-xl border border-border/60 bg-card p-1.5 pr-2 text-xs shadow-xs"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={img.url}
+                    alt={img.filename}
+                    className="size-11 rounded-lg object-cover"
+                  />
+                  <span className="max-w-32 truncate font-medium">
+                    {img.filename}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAttachedImages((prev) =>
+                        prev.filter((item) => item.id !== img.id)
+                      )
+                    }
+                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label={`Remove ${img.filename}`}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <form
+            onSubmit={handleFormSubmit}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={cn(
+              "rounded-2xl border bg-card px-3.5 py-2.5 shadow-sm focus-within:border-border focus-within:ring-2 focus-within:ring-ring/30",
+              isDragging
+                ? "border-sky-500/60 ring-2 ring-sky-500/30"
+                : "border-border"
+            )}
+          >
+            <input
+              ref={attachmentInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={handleAttachmentInputChange}
+            />
+            {isEditingPrompt ? (
+              <div className="mb-1.5 flex items-center justify-between rounded-lg bg-muted/60 px-2.5 py-1 text-[11px] text-muted-foreground">
+                <span>Editing prompt — submitting creates a new branch</span>
+                <button
+                  type="button"
+                  onClick={onCancelEdit}
+                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-background hover:text-foreground"
+                >
+                  <X className="size-3" />
+                  <span>Cancel</span>
+                </button>
+              </div>
+            ) : null}
+
+            {hasUnsupportedImages ? (
+              <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                <span>
+                  Selected model &ldquo;{selectedModel}&rdquo; does not support
+                  images. Remove attached images or switch to a vision model.
+                </span>
+              </div>
+            ) : null}
+
+            {attachedFiles.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachedFiles.map((file) => (
+                  <div
+                    key={file.id}
+                    className="animate-in fade-in-0 zoom-in-95 duration-150 group inline-flex items-center gap-2 rounded-xl border border-border/70 bg-muted/50 px-2.5 py-1.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenFilePreview?.({
+                          filename: file.filename,
+                          lang:
+                            EXT_TO_LANG[file.extension] ??
+                            (file.extension || "text"),
+                          content: file.content,
+                          sizeBytes: file.content.length,
+                          kind: "file",
+                        })
+                      }
+                      className="flex items-center gap-2 text-left hover:text-foreground"
+                      title="Click to preview file"
+                    >
+                      <FileText className="size-3.5 shrink-0 text-emerald-500" />
+                      <div className="min-w-0">
+                        <p className="max-w-36 truncate font-medium leading-tight">
+                          {file.filename}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {(file.extension || "TXT").toUpperCase()} ·{" "}
+                          {formatBytesLabel(file.content.length)}
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachedFiles((prev) =>
+                          prev.filter((f) => f.id !== file.id)
+                        )
+                      }
+                      className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      aria-label={`Remove file ${file.filename}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {pastedChunks.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {pastedChunks.map((chunk) => (
+                  <div
+                    key={chunk.id}
+                    className="group inline-flex items-center gap-2 rounded-xl border border-border/70 bg-background/60 px-2.5 py-1.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreviewChunk(chunk)}
+                      className="flex items-center gap-2 text-left hover:text-foreground"
+                      title="Click to preview pasted text"
+                    >
+                      <FileText className="size-3.5 shrink-0 text-sky-400" />
+                      <div className="min-w-0">
+                        <p className="max-w-36 truncate font-medium leading-tight">
+                          {chunk.previewTitle}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          TXT · {formatBytesLabel(chunk.content.length)}
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPastedChunks((prev) =>
+                          prev.filter((c) => c.id !== chunk.id)
+                        )
+                      }
+                      className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      aria-label="Remove pasted text"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <Textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(e) => {
+                autoResizeTextarea(e.target);
+                onInputChange(e.target.value);
+              }}
+              onPaste={handlePaste}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                hasModel
+                  ? `Message ${selectedModel}…`
+                  : "Select or pull a model to begin…"
+              }
+              rows={2}
+              className="min-h-12 max-h-48 resize-none overflow-y-hidden border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0"
+            />
+
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ModelSelector
+                  value={selectedModel}
+                  onChange={onModelChange}
+                  models={availableModels}
+                  disabled={isGenerating}
+                />
+
+                {supportsThinking ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isGenerating}
+                    aria-pressed={thinkEnabled}
+                    onClick={() => onThinkChange(!thinkEnabled)}
+                    className={cn(
+                      "h-8 gap-1.5 rounded-full border px-3 text-xs font-normal transition-colors",
+                      thinkEnabled
+                        ? "border-sky-500/50 bg-sky-500/15 text-sky-500 hover:bg-sky-500/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-400"
+                        : "border-border/60 bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
+                    )}
+                  >
+                    <Brain className="size-3.5 shrink-0" />
+                    <span>Think</span>
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {!hasModel ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    No model selected
+                  </span>
+                ) : null}
+
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={isGenerating}
+                          onClick={() => attachmentInputRef.current?.click()}
+                          aria-label="Attach file or image"
+                          className="size-8 rounded-full bg-transparent text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <Paperclip className="size-4 shrink-0" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent side="top">
+                      {supportsVision
+                        ? "Upload docs or images (Max 512 KB text)"
+                        : "Upload text or code files (Max 512 KB)"}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+
+                {isGenerating ? (
+                  <StopButton onStop={onStop} />
+                ) : (
+                  <Button
+                    type="submit"
+                    size="icon"
+                    disabled={!canSend}
+                    aria-label="Send message"
+                    className="size-8 rounded-full"
+                  >
+                    <ArrowUp className="size-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+          </form>
+
+          {showOllamaContextBanner ? (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p>
+                    Content is ~{estimatedTokens.toLocaleString()} tokens, but
+                    this conversation&apos;s context is{" "}
+                    {effectiveNumCtx.toLocaleString()}. It may be truncated.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: "Use 8k", value: 8192 },
+                      { label: "Use 16k", value: 16384 },
+                      { label: "Use 32k", value: 32768 },
+                    ].map((preset) => (
+                      <Button
+                        key={preset.value}
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          setDismissedCtxSignature(ctxSignature);
+                          onUpdateNumCtx?.(preset.value);
+                        }}
+                        className="h-6 border-amber-500/40 bg-background/60 px-2 text-[11px] hover:bg-background"
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                    <Link
+                      href="/settings"
+                      className="ml-1 inline-flex items-center font-medium underline underline-offset-2 hover:opacity-80"
+                    >
+                      Settings →
+                    </Link>
+                  </div>
+                  <p className="text-[11px] opacity-80">
+                    (Changing context applies to this conversation only)
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <Sheet
+        open={Boolean(previewChunk)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewChunk(null);
+        }}
+      >
+        <SheetContent side="right" className="w-full sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle className="truncate text-sm">
+              {previewChunk?.previewTitle ?? "Pasted text"}
+            </SheetTitle>
+          </SheetHeader>
+          {previewChunk ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>{previewChunk.content.length.toLocaleString()} chars</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => handleInlinePaste(previewChunk)}
+                >
+                  Paste inline
+                </Button>
+              </div>
+              <pre className="flex-1 overflow-auto rounded-xl border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+                {previewChunk.content}
+              </pre>
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}

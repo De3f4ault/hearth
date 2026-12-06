@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum MessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+  TOOL
+}
+
+enum MessageStatus {
+  STREAMING
+  COMPLETE
+  ABORTED
+  ERROR
+}
+
+enum TitleSource {
+  AUTO
+  USER
+}
+
+model Conversation {
+  id            String      @id @default(cuid())
+  title         String      @default("New Chat")
+  titleSource   TitleSource @default(AUTO)
+  model         String
+  systemPrompt  String?
+  parameters    String?     // JSON-encoded partial overrides (temperature, topP, etc.)
+  activeLeafId  String?     // Currently selected leaf Message.id in the branch tree
+  lastMessageAt DateTime    @default(now())
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  messages      Message[]
+
+  @@index([updatedAt(sort: Desc)])
+  @@index([lastMessageAt(sort: Desc)])
+}
+
+// Convention: Conversation.updatedAt must be explicitly touched in lib/db/messages.ts
+// on every message create/update — Prisma's @updatedAt does not cascade.
+// Message queries must always ORDER BY createdAt ASC, id ASC as a stable tiebreak.
+model Message {
+  id                  String        @id @default(cuid())
+  conversationId      String
+  parentId            String?       // Null for root turn(s); points to previous message in branch
+  role                MessageRole
+  content             String        @default("")
+  reasoning           String?       // Reasoning/thinking text persisted separately from content
+  reasoningDurationMs Int?          // Measured from reasoning-start -> reasoning-end (or abort/end)
+  model               String?       // Model used for this specific turn (null for user/system)
+  status              MessageStatus @default(COMPLETE)
+  errorMessage        String?       // Populated when status == ERROR
+  stopReason          String?       // Populated when status == ABORTED
+  finishReason        String?       // AI SDK finishReason ("stop", "length", etc.)
+  promptTokens        Int?
+  completionTokens    Int?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  conversation        Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  parent              Message?      @relation("MessageTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children            Message[]     @relation("MessageTree")
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, parentId, createdAt])
+}
+
+model Model {
+  id                String    @id @default(cuid())
+  name              String    // e.g. "llama3.2:latest" OR "gpt-oss-20b"
+  provider          String    @default("ollama")
+  family            String?
+  parameterSize     String?   // e.g. "8B"
+  quantizationLevel String?   // e.g. "Q4_K_M"
+  size              BigInt?   // Bytes — must be BigInt (32-bit Int overflows >2.14 GB)
+  digest            String?
+  capabilities      String?   // JSON-encoded string[], e.g. '["vision","tools","thinking"]'
+  modifiedAt        DateTime? // From Ollama /api/tags modified_at
+  lastSyncedAt      DateTime  @default(now())
+
+  @@unique([provider, name])
+  @@index([provider])
+}
+
+model Setting {
+  key       String   @id
+  value     String   // JSON-encoded value, validated by Zod in lib/db/settings.ts
+  updatedAt DateTime @updatedAt
+}
+
+model ProviderUsage {
+  provider          String   @id // "groq" | "openrouter"
+  remainingRequests Int?
+  remainingTokens   Int?
+  limitRemaining    Float?
+  usageDaily        Float?
+  lastUpdatedAt     DateTime @updatedAt
+}
