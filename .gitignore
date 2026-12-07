@@ -23,6 +23,8 @@
 # misc
 .DS_Store
 *.pem
+.certs/
+mkcert-root-ca.*
 
 # debug
 npm-debug.log*

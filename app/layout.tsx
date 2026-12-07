@@ -1,7 +1,9 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
-import type { Metadata } from "next";
+import "katex/dist/katex.min.css";
+import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/layout/providers";
+import { SwRegister } from "@/components/layout/sw-register";
 import { APP_NAME } from "@/config/constants";
 import "./globals.css";
 
@@ -11,6 +13,20 @@ export const metadata: Metadata = {
     template: `%s · ${APP_NAME}`,
   },
   description: "Local-first web interface for Ollama.",
+  manifest: "/manifest.json",
+  icons: {
+    icon: "/icons/icon-192.png",
+    apple: "/icons/icon-192.png",
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: APP_NAME,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#000000",
 };
 
 export default function RootLayout({
@@ -21,7 +37,10 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
-        <Providers>{children}</Providers>
+        <Providers>
+          {children}
+          <SwRegister />
+        </Providers>
       </body>
     </html>
   );

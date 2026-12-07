@@ -1,0 +1,4 @@
+hearth.local {
+  tls internal
+  reverse_proxy hearth:3000
+}

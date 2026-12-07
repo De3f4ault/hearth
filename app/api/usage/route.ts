@@ -1,10 +1,14 @@
 import { apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { getProviderStatuses } from "@/lib/ai/registry";
 import { prisma } from "@/lib/db/prisma";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const [providers, rows] = await Promise.all([
     Promise.resolve(getProviderStatuses()),
     prisma.providerUsage.findMany(),

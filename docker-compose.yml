@@ -4,7 +4,7 @@ services:
     container_name: hearth-ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
 
@@ -17,11 +17,13 @@ services:
     depends_on:
       - ollama
     ports:
-      - "3000:3000"
+      - "0.0.0.0:3000:3000"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=file:/app/data/hearth.db
       - OLLAMA_BASE_URL=http://ollama:11434
+      - HEARTH_PASSWORD=${HEARTH_PASSWORD:-}
+      - HEARTH_SESSION_SECRET=${HEARTH_SESSION_SECRET:-}
     volumes:
       - hearth_data:/app/data
 
