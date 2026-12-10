@@ -4,152 +4,183 @@
 
 ---
 
-## Features (v1.0)
+## Features
 
 - **Multi-Provider Routing:** Seamless switching between local **Ollama** and cloud providers (**Groq**, **NVIDIA NIM**, **OpenRouter**, **Google Gemini**) via an isolated Provider Adapter registry.
 - **Streaming Chat + Continue:** Real-time SSE streaming with **Stop**, **Retry**, **Regenerate**, and **in-place Continue** (resumes stopped or token-limited responses without creating extra chat turns).
 - **Tree-Based Conversation Branching:** Edit any prompt or regenerate responses to create sibling branches with `< 1 / N >` navigation (`parentId` + `activeLeafId`).
+- **Dual-Axis Cognitive Navigator:**
+  - **Left Temporal Axis (`TimelineRail`):** Hierarchical timeline scrubber grouping turns into chapters (>30-minute gaps or 20-message windows) with lightweight-model 4–6 word titles, hover prompt previews, and two-pass scroll jumping.
+  - **Right Semantic Axis (`CognitiveNavigator`):** Git-style parallel-lane metro map powered by a background **Semantic Concept Ledger** (`Concept` + `MessageConcept` in SQLite). A lightweight fallback chain (`Google` → `Groq` → `OpenRouter` → `Ollama`) classifies each completed turn (`anchor`, `prerequisite_dive`, `return_to_main`, `driftScore`, and one-sentence `summary`), rendering branching/merging Bézier lanes, `×N` sustained-dive collapsing, and jump-to-message popovers.
 - **Transparent Thinking Blocks:** Collapsible reasoning traces with elapsed thinking duration and automatic dimming once final output begins.
-- **Multimodal & File Context:**
-  - Image uploads (drag-and-drop, clipboard paste, or unified paperclip picker) with **vision-capability gating** and mid-composition switch guards.
-  - Text & code file uploads (`.py`, `.ts`, `.go`, `.rs`, `Dockerfile`, `.md`, etc.) with binary detection, per-conversation **local `num_ctx` warning banner** (`[Use 8k] [Use 16k] [Use 32k]`), and a **resizable DeepSeek-style side viewer** (with Markdown preview, syntax highlighting, and Raw toggle).
-- **Rich Rendering & Performance:** Throttled streaming Markdown (`75ms` flush-on-end), Prism syntax highlighting, bounded LRU Mermaid diagram caching, `React.memo` message rows, `content-visibility: auto`, auto-folding long prompts, and a scroll-to-bottom button.
-- **Resilient Background Engine:** `F5`-proof chat streams, background model pulls with layer progress, and fast background AI title generation.
-- **Model Management & Usage Tracking:** Pull/delete/unload local models with RAM/VRAM stats, plus OpenRouter credit balances and Groq rate-limit tracking.
-- **Production-Ready:** Multi-stage `Dockerfile`, `docker-compose.yml`, Next.js `standalone` output, and self-hosted `Inter` + `JetBrains Mono` fonts.
+- **Multimodal & File Context:** Image uploads with vision-capability gating, text & code file uploads with binary detection, per-conversation `num_ctx` warning banner, and a resizable side file viewer.
+- **Mobile-Ready PWA:** Responsive touch-first mobile UI, safe-area support, versioned app-shell service worker (`public/sw.js`), and HTTPS support via `mkcert`, Caddy, or Tailscale.
+- **Mandatory LAN Authentication:** HMAC-SHA256 24h sliding `HttpOnly; SameSite=Strict` session cookies, per-IP rate limiting, and instant `sessionVersion` revocation.
 
 ---
 
-## Screenshots
-
-<!-- Add screenshots of Hearth's chat UI, side file viewer, branching, and /models view here -->
-- *Chat Workspace & Side File Viewer — coming soon*
-- *Horizontal Multi-Provider Model Selector — coming soon*
-- *Models & Quota Dashboard — coming soon*
-
----
-
-## Prerequisites
+## Prerequisites & Installation
 
 - **Node.js** `20+`
 - **pnpm** (`corepack enable` or `npm install -g pnpm`)
 - **Ollama** installed and running locally (`http://localhost:11434` by default)
 
----
-
-## Installation
-
-1. **Install dependencies:**
-
-   ```bash
-   pnpm install
-   ```
-
-2. **Configure environment variables:**
-
-   Ensure `.env` contains your SQLite database path (and optional cloud provider API keys):
-
-   ```env
-   DATABASE_URL="file:./data/hearth.db"
-   # Optional overrides & cloud providers:
-   # OLLAMA_BASE_URL="http://localhost:11434"
-   # GROQ_API_KEY=""
-   # NVIDIA_API_KEY=""
-   # OPENROUTER_API_KEY=""
-   # GOOGLE_GENERATIVE_AI_API_KEY=""
-   ```
-
-3. **Sync database schema & generate Prisma client:**
-
-   ```bash
-   pnpm prisma db push --config prisma7.config.ts
-   pnpm prisma generate --config prisma7.config.ts
-   ```
-
----
-
-## Running Locally
-
-Start the development server with Turbopack:
-
 ```bash
-pnpm dev
+# 1. Install dependencies
+pnpm install
+
+# 2. Configure .env (copy from .env.example and add API keys / HEARTH_PASSWORD)
+cp .env.example .env
+
+# 3. Sync database schema & generate Prisma client
+pnpm prisma db push --config prisma7.config.ts
+pnpm prisma generate --config prisma7.config.ts
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+---
+
+## Deployment Modes
+
+Hearth supports three deployment modes:
+
+1. **Local Dev (`localhost`)** — Fast iteration (`pnpm dev`), no auth if `HEARTH_PASSWORD` is unset, HTTP only.
+2. **LAN Dev (`pnpm dev:lan`)** — Accessible on your Wi-Fi, auth required (`HEARTH_PASSWORD`), HTTPS via `mkcert` (`--experimental-https`).
+3. **Production (`pnpm start` / `pnpm start:https`)** — Standalone build, used for daily use and PWA installation.
 
 ---
 
-## Building for Production
+## Local HTTPS with mkcert (Required for PWA Install)
 
-Create an optimized production build (`output: "standalone"` is enabled in `next.config.ts`):
+Browsers require HTTPS to install Hearth as a Progressive Web App (PWA). Plain HTTP on LAN (`http://192.168.x.x`) will show `"This app cannot be installed"` in Chrome.
 
+### Step 1: Install mkcert
 ```bash
+# macOS
+brew install mkcert
+mkcert -install
+
+# Linux (Debian/Ubuntu)
+sudo apt install libnss3-tools
+curl -JLO "https://dl.filippo.io/mkcert/latest?for=linux/amd64"
+chmod +x mkcert-linux-amd64
+sudo mv mkcert-linux-amd64 /usr/local/bin/mkcert
+mkcert -install
+
+# Linux (Arch)
+sudo pacman -S mkcert
+mkcert -install
+
+# Windows
+choco install mkcert
+mkcert -install
+```
+
+### Step 2: Find your LAN IP
+```bash
+# macOS/Linux
+ip -4 addr | grep inet
+
+# Windows
+ipconfig | findstr IPv4
+```
+Example: `192.168.1.50`
+
+### Step 3: Generate Certificate
+```bash
+mkdir -p .certs
+mkcert -key-file .certs/hearth-key.pem -cert-file .certs/hearth.pem 192.168.1.50 localhost 127.0.0.1 ::1
+```
+*(Replace `192.168.1.50` with your actual LAN IP. For `pnpm dev:lan`, also add `ALLOWED_DEV_ORIGINS="192.168.1.50"` to `.env`.)*
+
+### Step 4: Trust mkcert Root CA on Mobile
+Browsers on your phone need to trust the mkcert Root CA to accept the certificate.
+
+**Export the CA:**
+```bash
+mkcert -CAROOT
+# Copy rootCA.pem from that directory (bash/zsh):
+cp "$(mkcert -CAROOT)/rootCA.pem" ./mkcert-root-ca.crt
+
+# Fish shell:
+cp (mkcert -CAROOT)/rootCA.pem ./mkcert-root-ca.crt
+```
+
+**Android:**
+1. Transfer `mkcert-root-ca.crt` to your phone (email, USB, LocalSend).
+2. **Settings → Security → Encryption & Credentials → Install a Certificate → CA Certificate**.
+3. Tap **"Install anyway"** → select `mkcert-root-ca.crt`.
+
+**iOS:**
+1. AirDrop or email `mkcert-root-ca.crt` to your phone.
+2. **Settings → Downloaded Profile → Install**.
+3. **Settings → General → About → Certificate Trust Settings** → Enable full trust for the mkcert root certificate.
+
+### Step 5: Run HTTPS
+```bash
+# Dev with HTTPS + LAN access
+pnpm dev:lan
+# → https://192.168.1.50:3000
+
+# Production with HTTPS
 pnpm build
+pnpm start:https
+# → https://192.168.1.50:3000
 ```
 
-Run the production server locally:
+> **Note:** Hearth sets `NODE_OPTIONS="--use-system-ca"` automatically in `dev:lan` and `start:https` so Node.js trusts the system `mkcert` Root CA when Next.js Server Actions verify internal HTTPS requests (alternatively, pass `NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"`).
 
-```bash
-# Recommended for standalone builds:
-PORT=3000 node .next/standalone/server.js
+> **Alternative HTTPS Options:** You can also use **Docker + Caddy** (`docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d` for `https://hearth.local`) or **Tailscale** (`tailscale serve https / http://localhost:3000`).
 
-# Or via Next CLI:
-pnpm start
-```
+---
 
-> **Note:** When launching `node .next/standalone/server.js` directly, ensure `DATABASE_URL` points to an existing database file (for example `DATABASE_URL="file:$(pwd)/data/hearth.db"`).
+## Authentication & Security
+
+Hearth uses two environment variables for security:
+
+| Variable | Purpose |
+|---|---|
+| `HEARTH_PASSWORD` | Required to enable auth. If unset (or empty), Hearth allows `localhost` access only. |
+| `HEARTH_SESSION_SECRET` | Auto-generated on first run via `scripts/ensure-env.mjs`. Back this up. |
+
+- **Local dev:** `HEARTH_PASSWORD` can be unset. Auth is disabled for `localhost` (an unprotected warning banner is shown, and any non-localhost request is redirected to `/setup` or blocked with `503`).
+- **LAN/Production:** `HEARTH_PASSWORD` **must** be set. Every request (even from `localhost`) requires login to prevent `Host: localhost` header spoofing on your LAN.
+- **Log out all devices:** Visit `/setup` and click **"Log out all devices"** to increment `sessionVersion` in SQLite and invalidate all active sessions.
+- **Data at rest:** `data/hearth.db` is a plaintext SQLite database. Access control protects it over the network, but anyone with physical access to your disk can read it. If you need encryption at rest, consider full-disk encryption (FileVault, LUKS) or SQLCipher (not yet supported — v2 consideration). Back up your data by copying `data/hearth.db` while Hearth is stopped.
+
+---
+
+## PWA Installation (After HTTPS is live)
+
+Once HTTPS is working (Step 5 above):
+1. **Android Chrome:** Menu → **"Install app"** (or **"Add to Home Screen"**).
+2. **iOS Safari:** Share → **"Add to Home Screen"**.
+3. **Desktop Chrome:** Address bar install icon.
+
+The app launches in fullscreen, respects safe areas, and caches static shell assets offline via `public/sw.js` (`hearth-static-v2`) without ever caching `/api/*`, `/login`, or `/setup`.
+
+---
+
+## Troubleshooting
+
+| Error | Fix |
+|---|---|
+| `NET::ERR_CERT_AUTHORITY_INVALID` | mkcert root CA not trusted on this device. Repeat Step 4. |
+| `ERR_CONNECTION_REFUSED` | Server not running, or wrong port. Verify `pnpm start:https` or `pnpm dev:lan`. |
+| `This app cannot be installed` | You're on HTTP, not HTTPS. Complete Step 5. |
+| `AUTH_NOT_CONFIGURED` | `HEARTH_PASSWORD` not set. See `Authentication & Security` above. |
+| Hydration error on mobile | Clear browser cache. If persists, open a GitHub issue with the screenshot. |
 
 ---
 
 ## Running with Docker
 
-Hearth ships with a multi-stage `Dockerfile` (Next.js standalone output) and a `docker-compose.yml` that starts both **Hearth** and **Ollama** with persistent named volumes:
-
 ```bash
+# HTTP on LAN (requires HEARTH_PASSWORD & HEARTH_SESSION_SECRET in .env)
 docker compose up --build -d
+
+# HTTPS via Caddy overlay (https://hearth.local)
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build -d
 ```
 
-- Hearth UI: [http://localhost:3000](http://localhost:3000)
-- Hearth reaches Ollama over the Compose network at `http://ollama:11434` (`OLLAMA_BASE_URL`).
-- SQLite data persists in the `hearth_data` volume (`/app/data/hearth.db`).
-- Downloaded Ollama models persist in the `ollama_data` volume (`/root/.ollama`).
-
----
-
-## Architecture Overview
-
-### Tech Stack
-- **Framework:** Next.js 15 App Router (Turbopack, standalone output) + React 19 + TypeScript
-- **Styling & UI:** Tailwind CSS v4, shadcn/Base UI primitives, Lucide icons, Sonner toasts
-- **AI & Streaming:** `ai` SDK (`streamText`, `generateText`), `@ai-sdk/react` (`Chat`), `ai-sdk-ollama`, `@ai-sdk/groq`, `@ai-sdk/openai`, `@ai-sdk/google`
-- **Persistence:** Prisma 7 (`@prisma/adapter-better-sqlite3`) + SQLite
-- **Client State:** SWR for conversations/models/settings + root-level React Context providers
-
-### Decoupling Architecture
-
-Hearth decouples long-running AI operations from transient UI components and HTTP request lifecycles so user navigation, dialog closes, and browser refreshes (`F5`) never interrupt background work:
-
-1. **Chat Generation (`ActiveGenerationsProvider` + `lib/ai/active-streams.ts`):**
-   - `ActiveGenerationsProvider` lives at the root layout and holds live `@ai-sdk/react` `Chat` instances keyed by conversation ID, keeping streams alive across `/chat`, `/models`, and `/settings` navigation.
-   - `POST /api/chat` decouples `streamText` from `req.signal` using a `globalThis.__hearthActiveStreams` `AbortController` registry. Mid-stream `F5` reloads reconnect via `ChatPanel` polling while the server finishes persisting tokens and `stopReason` to SQLite (`sweepStaleStreams()` explicitly excludes active server stream IDs).
-   - Explicit cancellation goes through `POST /api/chat/[id]/stop` (or `POST /api/models/unload`).
-
-2. **Model Pulls (`ActivePullsProvider` + `lib/ollama/active-pulls.ts`):**
-   - `PullModelDialog` enqueues a pull via `ActivePullsProvider` and closes immediately; progress renders in the **Active Downloads** panel on `/models`.
-   - `POST /api/models/pull` manages a `globalThis.__hearthActivePulls` registry with bounded `O(layers)` snapshots and a subscriber `Set`, independent of `req.signal`. Closing the dialog or reloading the page unsubscribes the HTTP reader without aborting Ollama.
-   - Explicit cancellation goes through `POST /api/models/pull/[name]/cancel`.
-
-3. **AI Title Generation (`POST /api/conversations/[id]/title`):**
-   - Deduplicates in-flight jobs via `globalThis.__hearthActiveTitleJobs` and fires a detached promise running `generateText` (using Groq if configured, falling back to local Ollama) with `think: false`, `temperature: 0.3`, and `num_predict: 20`.
-   - `ActiveGenerationsProvider` polls `mutateConversations()` with exponential backoff (`1s, 2s, 3s, 5s, 8s`) and persists pending poll state across `F5` via `sessionStorage`.
-
-4. **Branching Message Tree:**
-   - Each `Message` has a self-referential `parentId` (`@relation("MessageTree")`) and `Conversation.activeLeafId` tracks the active branch tip, enabling prompt editing, regeneration, in-place continuation, and `< 1 / N >` sibling branch switching without overwriting history.
-
----
-
-## What's Next (v2 Roadmap)
-
-- **RAG & Knowledge Base:** Local document ingestion, chunking, embeddings, and retrieval.
-- **MCP & Agentic Tools:** Local Model Context Protocol server integration (filesystem, terminal tools) with human-in-the-loop approval.
+- Ollama is bound strictly to `127.0.0.1:11434` on the host so raw Ollama is never exposed to your LAN.
+- In Docker, `HEARTH_SESSION_SECRET` is not auto-generated inside the container—generate one with `openssl rand -hex 32` and add it to your `.env` before starting Compose.
