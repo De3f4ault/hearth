@@ -10,6 +10,7 @@ import {
   signSessionToken,
   verifySessionToken,
 } from "@/lib/auth/jwt";
+import { getCurrentSessionVersion } from "@/lib/auth/server";
 
 const PUBLIC_API_PREFIXES = [
   "/api/auth/login",
@@ -120,7 +121,7 @@ export async function middleware(req: NextRequest) {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const payload = token ? await verifySessionToken(token, secret) : null;
 
-  if (!payload) {
+  if (!payload || payload.ver !== (await getCurrentSessionVersion())) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         {
@@ -161,4 +162,5 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  runtime: "nodejs",
 };
