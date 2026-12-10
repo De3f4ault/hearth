@@ -9,6 +9,7 @@ import {
   PanelLeftOpen,
   Pencil,
   RefreshCw,
+  Shield,
   Sparkles,
   SquarePen,
   Sun,
@@ -33,6 +34,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useConversations } from "@/hooks/use-conversations";
+import { useMounted } from "@/hooks/use-mounted";
 import { useOllamaHealth } from "@/hooks/use-ollama-health";
 import { useSettings } from "@/hooks/use-settings";
 
@@ -40,6 +42,7 @@ interface TopbarProps {
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
   onOpenMobileSidebar: () => void;
+  authEnabled?: boolean;
   title?: string;
 }
 
@@ -47,8 +50,10 @@ export function Topbar({
   sidebarCollapsed,
   onToggleDesktopSidebar,
   onOpenMobileSidebar,
+  authEnabled = false,
   title,
 }: TopbarProps) {
+  const mounted = useMounted();
   const pathname = usePathname();
   const { conversations, mutateConversations } = useConversations();
   const { requestAiRename, isAiRenamingConversation } = useActiveGenerations();
@@ -165,14 +170,14 @@ export function Topbar({
               className="h-7 w-56 rounded-full px-3 text-xs"
               aria-label="Rename conversation"
             />
-          ) : (
+          ) : mounted ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 title="Click to rename"
                 className={
                   sidebarCollapsed
-                    ? "max-w-56 truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus:outline-none"
-                    : "max-w-72 truncate rounded-md px-2 py-1 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus:outline-none"
+                    ? "hidden max-w-56 truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus:outline-none sm:inline-block"
+                    : "hidden max-w-72 truncate rounded-md px-2 py-1 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus:outline-none sm:inline-block"
                 }
               >
                 {resolvedTitle}
@@ -200,80 +205,145 @@ export function Topbar({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          ) : (
+            <span
+              className={
+                sidebarCollapsed
+                  ? "hidden max-w-56 truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-xs font-medium text-foreground sm:inline-block"
+                  : "hidden max-w-72 truncate rounded-md px-2 py-1 text-sm font-medium text-foreground sm:inline-block"
+              }
+            >
+              {resolvedTitle}
+            </span>
           )
         ) : resolvedTitle ? (
-          <span className="max-w-72 truncate text-sm font-medium text-foreground">
+          <span className="hidden max-w-72 truncate text-sm font-medium text-foreground sm:inline-block">
             {resolvedTitle}
           </span>
         ) : null}
       </div>
 
       <div className="flex items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                onClick={() => void recheck()}
-                className="inline-flex items-center focus:outline-none"
-                aria-label="Ollama status"
-              />
-            }
-          >
-            {isChecking && !health ? (
-              <Badge variant="outline" className="gap-1.5 text-xs font-normal">
-                <RefreshCw className="size-3 animate-spin" />
-                Checking Ollama…
-              </Badge>
-            ) : isReachable ? (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs font-normal text-emerald-700 dark:text-emerald-400"
+        {mounted ? (
+          <>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={() => void recheck()}
+                    className="inline-flex items-center focus:outline-none"
+                    aria-label="Ollama status"
+                  />
+                }
               >
-                <span className="size-1.5 rounded-full bg-emerald-500" />
-                Ollama {health?.version ? `v${health.version}` : "Online"}
-              </Badge>
-            ) : (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-destructive/40 bg-destructive/10 text-xs font-normal text-destructive"
-              >
-                <span className="size-1.5 rounded-full bg-destructive" />
-                Ollama Offline
-              </Badge>
-            )}
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            {isReachable
-              ? `Connected to ${health?.baseUrl || "Ollama"} (${health?.latencyMs ?? 0}ms). Click to recheck.`
-              : `${health?.error ?? "Ollama is unreachable."} Click to retry.`}
-          </TooltipContent>
-        </Tooltip>
+                {isChecking && !health ? (
+                  <Badge variant="outline" className="gap-1.5 text-xs font-normal">
+                    <RefreshCw className="size-3 animate-spin" />
+                    <span className="hidden sm:inline">Checking Ollama…</span>
+                  </Badge>
+                ) : isReachable ? (
+                  <Badge
+                    variant="outline"
+                    className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs font-normal text-emerald-700 dark:text-emerald-400"
+                  >
+                    <span className="size-1.5 rounded-full bg-emerald-500" />
+                    <span className="sm:hidden">Online</span>
+                    <span className="hidden sm:inline">
+                      Ollama {health?.version ? `v${health.version}` : "Online"}
+                    </span>
+                  </Badge>
+                ) : (
+                  <Badge
+                    variant="outline"
+                    className="gap-1.5 border-destructive/40 bg-destructive/10 text-xs font-normal text-destructive"
+                  >
+                    <span className="size-1.5 rounded-full bg-destructive" />
+                    <span className="sm:hidden">Offline</span>
+                    <span className="hidden sm:inline">Ollama Offline</span>
+                  </Badge>
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {isReachable
+                  ? `Connected to ${health?.baseUrl || "Ollama"} (${health?.latencyMs ?? 0}ms). Click to recheck.`
+                  : `${health?.error ?? "Ollama is unreachable."} Click to retry.`}
+              </TooltipContent>
+            </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => void cycleTheme()}
-                aria-label="Cycle color theme"
-              />
-            }
-          >
-            {activeTheme === "dark" ? (
-              <Moon className="size-4" />
-            ) : activeTheme === "light" ? (
-              <Sun className="size-4" />
-            ) : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => void cycleTheme()}
+                    aria-label="Cycle color theme"
+                  />
+                }
+              >
+                {activeTheme === "dark" ? (
+                  <Moon className="size-4" />
+                ) : activeTheme === "light" ? (
+                  <Sun className="size-4" />
+                ) : (
+                  <Monitor className="size-4" />
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Theme: {activeTheme} (click to cycle)
+              </TooltipContent>
+            </Tooltip>
+
+            {authEnabled ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Link
+                      href="/setup"
+                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      aria-label="Security & Sessions"
+                    />
+                  }
+                >
+                  <Shield className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Security &amp; Sessions</TooltipContent>
+              </Tooltip>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <div
+              className="inline-flex items-center"
+              aria-hidden="true"
+            >
+              <Badge variant="outline" className="gap-1.5 text-xs font-normal">
+                <RefreshCw className="size-3" />
+                <span className="hidden sm:inline">Checking Ollama…</span>
+              </Badge>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled
+              aria-label="Cycle color theme"
+            >
               <Monitor className="size-4" />
-            )}
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            Theme: {activeTheme} (click to cycle)
-          </TooltipContent>
-        </Tooltip>
+            </Button>
+            {authEnabled ? (
+              <Link
+                href="/setup"
+                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground"
+                aria-label="Security & Sessions"
+              >
+                <Shield className="size-4" />
+              </Link>
+            ) : null}
+          </>
+        )}
       </div>
     </header>
   );

@@ -15,6 +15,12 @@ const CONTENT_SECURITY_POLICY = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+  },
   serverExternalPackages: ["better-sqlite3", "@prisma/adapter-better-sqlite3"],
   allowedDevOrigins: Array.from(
     new Set(["localhost", "127.0.0.1", ...extraDevOrigins])

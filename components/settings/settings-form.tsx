@@ -1,6 +1,15 @@
 "use client";
 
-import { Check, ChevronDown, Cpu, Monitor, Moon, RotateCcw, Sun } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Cpu,
+  Download,
+  Monitor,
+  Moon,
+  RotateCcw,
+  Sun,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
@@ -46,6 +55,12 @@ const THEME_OPTIONS = [
   { value: "system", label: "System", icon: Monitor },
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
+] as const;
+
+const FONT_SIZE_OPTIONS = [
+  { value: "sm", label: "Small" },
+  { value: "md", label: "Default" },
+  { value: "lg", label: "Large" },
 ] as const;
 
 interface SettingsFormProps {
@@ -173,6 +188,15 @@ export function SettingsForm({
     }
   }
 
+  async function handleFontSizeChange(next: SettingsMap["fontSize"]) {
+    const prev = settings.fontSize;
+    document.documentElement.dataset.fontSize = next;
+    const ok = await commitField("fontSize", next);
+    if (!ok) {
+      document.documentElement.dataset.fontSize = prev;
+    }
+  }
+
   const isAtDefaults =
     settings.defaultModel === DEFAULT_SETTINGS.defaultModel &&
     settings.defaultTemperature === DEFAULT_SETTINGS.defaultTemperature &&
@@ -183,11 +207,13 @@ export function SettingsForm({
     String(settings.defaultKeepAlive) ===
       String(DEFAULT_SETTINGS.defaultKeepAlive) &&
     settings.theme === DEFAULT_SETTINGS.theme &&
+    settings.fontSize === DEFAULT_SETTINGS.fontSize &&
     settings.sidebarCollapsed === DEFAULT_SETTINGS.sidebarCollapsed;
 
   async function handleReset() {
     if (isAtDefaults) return;
     const prevTheme = settings.theme;
+    const prevFontSize = settings.fontSize;
     const resetPatch: PatchSettingsInput = {
       defaultModel: DEFAULT_SETTINGS.defaultModel,
       defaultTemperature: DEFAULT_SETTINGS.defaultTemperature,
@@ -197,17 +223,20 @@ export function SettingsForm({
       defaultNumPredict: DEFAULT_SETTINGS.defaultNumPredict,
       defaultKeepAlive: DEFAULT_SETTINGS.defaultKeepAlive,
       theme: DEFAULT_SETTINGS.theme,
+      fontSize: DEFAULT_SETTINGS.fontSize,
       sidebarCollapsed: DEFAULT_SETTINGS.sidebarCollapsed,
     };
 
     setFieldErrors({});
     setSaveState("saving");
     setTheme(DEFAULT_SETTINGS.theme);
+    document.documentElement.dataset.fontSize = DEFAULT_SETTINGS.fontSize;
 
     const res = await updateSettings(resetPatch);
     if (!res.ok) {
       setSaveState("idle");
       setTheme(prevTheme);
+      document.documentElement.dataset.fontSize = prevFontSize;
       toast.error(res.error);
       return;
     }
@@ -606,6 +635,25 @@ export function SettingsForm({
                 </p>
               ) : null}
             </div>
+
+            {/* Suggested follow-ups */}
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <div>
+                <Label htmlFor="show-suggestions" className="text-sm">
+                  Suggested follow-ups
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Show clickable follow-up question chips after assistant replies.
+                </p>
+              </div>
+              <Switch
+                id="show-suggestions"
+                checked={settings.showSuggestions}
+                onCheckedChange={(checked) => {
+                  void commitField("showSuggestions", checked);
+                }}
+              />
+            </div>
           </section>
 
           <Separator />
@@ -836,6 +884,42 @@ export function SettingsForm({
               </div>
             </div>
 
+            {/* Font size */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <Label className="text-sm">Font size</Label>
+                <p className="text-xs text-muted-foreground">
+                  Adjusts interface and message text size across Hearth.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Font size"
+                className="inline-flex rounded-lg border border-border bg-muted/40 p-1"
+              >
+                {FONT_SIZE_OPTIONS.map((opt) => {
+                  const checked = settings.fontSize === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={checked}
+                      onClick={() => void handleFontSizeChange(opt.value)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        checked
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Sidebar Collapsed */}
             <div className="flex items-center justify-between gap-4">
               <div>
@@ -855,6 +939,32 @@ export function SettingsForm({
               />
             </div>
           </section>
+
+          <Separator />
+
+          {/* ── Data & Backup ──────────────────────────────────────────────── */}
+          <div className="flex items-center justify-between gap-4 pt-1">
+            <div>
+              <p className="text-sm font-medium">Backup all data</p>
+              <p className="text-xs text-muted-foreground">
+                Download a ZIP archive containing your full{" "}
+                <code className="font-mono">hearth.db</code> SQLite database and
+                export metadata.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.location.assign("/api/export");
+              }}
+              className="gap-1.5"
+            >
+              <Download className="size-3.5" />
+              Backup Data (.zip)
+            </Button>
+          </div>
 
           <Separator />
 
