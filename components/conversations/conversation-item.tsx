@@ -4,9 +4,12 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Copy,
   Loader2,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -26,12 +29,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
-import type { SerializedConversation } from "@/types/chat";
-import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import type { ApiResponse } from "@/types/api";
+import type { SerializedConversation, SerializedMessage } from "@/types/chat";
+import { HighlightedSnippet } from "./highlighted-snippet";
 
 interface ConversationItemProps {
   conversation: SerializedConversation;
   isActive: boolean;
+  searchSnippet?: string;
   onNavigate?: () => void;
 }
 
@@ -50,6 +55,7 @@ interface ConversationItemProps {
 export function ConversationItem({
   conversation,
   isActive,
+  searchSnippet,
   onNavigate,
 }: ConversationItemProps) {
   const router = useRouter();
@@ -63,11 +69,9 @@ export function ConversationItem({
   // Track whether Esc was pressed so onBlur doesn't save after a cancel.
   const cancelledRef = useRef(false);
 
-  // ---- menu / dialog state ----
+  // ---- menu & prefetch state ----
   const [menuOpen, setMenuOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [shouldPrefetch, setShouldPrefetch] = useState(false);
 
   // ---- rename handlers ----
   function startEditing() {
@@ -142,59 +146,135 @@ export function ConversationItem({
     requestAiRename(conversation.id, conversation.title);
   }
 
-  // ---- delete handlers ----
-  async function handleDelete() {
-    setIsDeleting(true);
-    setDeleteError(null);
+  async function handleTogglePin() {
+    setMenuOpen(false);
+    const nextPinned = !conversation.isPinned;
 
-    const deletedItem = conversation;
-
-    // Optimistic: remove from list immediately.
     await mutateConversations(
-      (prev) => prev?.filter((c) => c.id !== conversation.id),
+      (prev) => {
+        if (!prev) return prev;
+        const updated = prev.map((c) =>
+          c.id === conversation.id ? { ...c, isPinned: nextPinned } : c
+        );
+        return updated.sort((a, b) => {
+          if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+          return (
+            new Date(b.lastMessageAt).getTime() -
+            new Date(a.lastMessageAt).getTime()
+          );
+        });
+      },
       { revalidate: false }
     );
 
     try {
       const res = await fetch(`/api/conversations/${conversation.id}`, {
-        method: "DELETE",
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPinned: nextPinned }),
       });
-
       if (!res.ok) {
-        // Re-insert only this item functionally, preserving concurrent mutations.
-        await mutateConversations(
-          (prev) =>
-            prev?.some((c) => c.id === deletedItem.id)
-              ? prev
-              : [deletedItem, ...(prev ?? [])],
-          { revalidate: true }
-        );
-        const msg =
-          res.status === 404
-            ? "Conversation already deleted."
-            : "Delete failed — please try again.";
-        setDeleteError(msg);
-        setIsDeleting(false);
+        await mutateConversations();
+        toast.error("Failed to update pin status");
+      }
+    } catch {
+      await mutateConversations();
+      toast.error("Failed to update pin status");
+    }
+  }
+
+  async function handleCopyAsMarkdown() {
+    setMenuOpen(false);
+    try {
+      const res = await fetch(`/api/conversations/${conversation.id}`, {
+        cache: "no-store",
+      });
+      const body = (await res.json()) as ApiResponse<{
+        conversation: SerializedConversation;
+        messages: SerializedMessage[];
+      }>;
+      if (!res.ok || !body.ok) {
+        toast.error("Failed to load conversation for export");
         return;
       }
 
-      // Success: close dialog, navigate away if this was the active conversation.
-      setIsDeleting(false);
-      setDeleteDialogOpen(false);
-      if (isActive) {
-        router.replace("/chat");
-      }
+      const title = body.data.conversation.title || "Untitled Conversation";
+      const sections = body.data.messages
+        .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
+        .map((m) => {
+          const heading = m.role === "USER" ? "## User" : "## Assistant";
+          return `${heading}\n${m.content}`;
+        });
+
+      const markdown = `# ${title}\n\n${sections.join("\n\n")}`;
+      await navigator.clipboard.writeText(markdown);
+      toast.success("Copied conversation as Markdown");
     } catch {
+      toast.error("Failed to copy conversation");
+    }
+  }
+
+  // ---- undoable delete handler ----
+  async function handleDelete() {
+    setMenuOpen(false);
+    const deletedItem = conversation;
+    let settled = false;
+
+    const restoreItem = async () => {
       await mutateConversations(
         (prev) =>
           prev?.some((c) => c.id === deletedItem.id)
             ? prev
             : [deletedItem, ...(prev ?? [])],
-        { revalidate: true }
+        { revalidate: false }
       );
-      setDeleteError("Delete failed — please try again.");
-      setIsDeleting(false);
+    };
+
+    const commitDelete = async () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const res = await fetch(`/api/conversations/${deletedItem.id}`, {
+          method: "DELETE",
+        });
+        if (!res.ok && res.status !== 404) {
+          await restoreItem();
+          toast.error("Delete failed — conversation restored");
+          return;
+        }
+        await mutateConversations();
+      } catch {
+        await restoreItem();
+        toast.error("Delete failed — conversation restored");
+      }
+    };
+
+    // Optimistic: remove from list immediately.
+    await mutateConversations(
+      (prev) => prev?.filter((c) => c.id !== deletedItem.id),
+      { revalidate: false }
+    );
+
+    if (isActive) {
+      router.replace("/chat");
     }
+
+    const timer = setTimeout(() => {
+      void commitDelete();
+    }, 10_000);
+
+    toast(`Deleted "${deletedItem.title}"`, {
+      duration: 10_000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          void restoreItem();
+        },
+      },
+    });
   }
 
   // ---- context menu ----
@@ -235,25 +315,39 @@ export function ConversationItem({
       >
         <Link
           href={`/chat/${conversation.id}`}
+          prefetch={shouldPrefetch ? true : false}
+          onMouseEnter={() => setShouldPrefetch(true)}
+          onFocus={() => setShouldPrefetch(true)}
           onClick={onNavigate}
           title={conversation.title}
-          className="flex min-w-0 flex-1 items-center px-3 py-2 text-sm"
+          className="flex min-w-0 flex-1 flex-col justify-center px-3 py-3 text-sm md:py-1.5 md:text-[13px]"
         >
-          <span className="truncate leading-snug">{conversation.title}</span>
+          <span className="flex items-center gap-1.5 truncate leading-snug">
+            {conversation.isPinned ? (
+              <Pin className="size-3 shrink-0 text-primary" />
+            ) : null}
+            <span className="truncate">{conversation.title}</span>
+          </span>
+          {searchSnippet ? (
+            <HighlightedSnippet
+              text={searchSnippet}
+              className="mt-0.5 truncate text-[11px] text-muted-foreground"
+            />
+          ) : null}
         </Link>
 
-        {/* Three-dot menu — hidden until hover/focus-within */}
+        {/* Three-dot menu — always visible on mobile touch, hover-revealed on desktop */}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger
             className={cn(
-              "mr-1 flex size-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity",
-              "group-hover:opacity-100 group-focus-within:opacity-100",
-              menuOpen && "opacity-100",
+              "mr-1.5 flex size-8 shrink-0 items-center justify-center rounded opacity-100 transition-opacity md:mr-1 md:size-6 md:opacity-0",
+              "md:group-hover:opacity-100 md:group-focus-within:opacity-100",
+              menuOpen && "md:opacity-100",
               "hover:bg-sidebar-accent-foreground/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             )}
             aria-label="Conversation options"
           >
-            <MoreHorizontal className="size-3.5" />
+            <MoreHorizontal className="size-4 md:size-3.5" />
           </DropdownMenuTrigger>
 
           <DropdownMenuContent
@@ -285,6 +379,33 @@ export function ConversationItem({
               Rename with AI
             </DropdownMenuItem>
 
+            <DropdownMenuItem
+              onClick={() => {
+                void handleTogglePin();
+              }}
+            >
+              {conversation.isPinned ? (
+                <>
+                  <PinOff className="size-4" />
+                  Unpin
+                </>
+              ) : (
+                <>
+                  <Pin className="size-4" />
+                  Pin
+                </>
+              )}
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => {
+                void handleCopyAsMarkdown();
+              }}
+            >
+              <Copy className="size-4" />
+              Copy as Markdown
+            </DropdownMenuItem>
+
             {isStreaming ? (
               <Tooltip>
                 {/* Wrapper needed: disabled elements don't fire mouse events */}
@@ -306,9 +427,7 @@ export function ConversationItem({
               <DropdownMenuItem
                 variant="destructive"
                 onClick={() => {
-                  setMenuOpen(false);
-                  setDeleteError(null);
-                  setDeleteDialogOpen(true);
+                  void handleDelete();
                 }}
               >
                 <Trash2 className="size-4" />
@@ -318,17 +437,6 @@ export function ConversationItem({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-
-      <DeleteConversationDialog
-        open={deleteDialogOpen}
-        onOpenChange={(open) => {
-          if (!isDeleting) setDeleteDialogOpen(open);
-        }}
-        conversationTitle={conversation.title}
-        onConfirm={handleDelete}
-        isDeleting={isDeleting}
-        deleteError={deleteError}
-      />
     </>
   );
 }

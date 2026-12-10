@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { Boxes, Flame, PanelLeftClose, Search, Settings } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { NavLink } from "@/components/layout/nav-link";
 import { APP_NAME } from "@/config/constants";
 import { useConversations } from "@/hooks/use-conversations";
+import type { SearchConversationHit } from "@/lib/db/search";
+import type { ApiResponse } from "@/types/api";
 import type { SerializedConversation } from "@/types/chat";
 import { ConversationItem } from "./conversation-item";
 import { ConversationSearch } from "./conversation-search";
@@ -60,18 +62,74 @@ export function Sidebar({
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [ftsHits, setFtsHits] = useState<SearchConversationHit[]>([]);
+
+  useEffect(() => {
+    function handleFocusSearch() {
+      setSearchOpen(true);
+      requestAnimationFrame(() => {
+        const input = document.getElementById(
+          "sidebar-conversation-search"
+        ) as HTMLInputElement | null;
+        input?.focus();
+        input?.select();
+      });
+    }
+    window.addEventListener("hearth:focus-search", handleFocusSearch);
+    return () =>
+      window.removeEventListener("hearth:focus-search", handleFocusSearch);
+  }, []);
+
   // useDeferredValue keeps typing responsive: the Input updates immediately
   // while the filtered list re-renders in a lower-priority pass.
   const deferredQuery = useDeferredValue(searchQuery);
 
-  const filteredConversations = deferredQuery
-    ? conversations.filter((c) =>
-        c.title.toLowerCase().includes(deferredQuery.toLowerCase())
+  // Debounced FTS5 search against /api/search?q=
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setFtsHits([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
+        signal: controller.signal,
+        cache: "no-store",
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const body = (await res.json()) as ApiResponse<{
+            results: SearchConversationHit[];
+          }>;
+          if (body.ok) {
+            setFtsHits(body.data.results);
+          }
+        })
+        .catch(() => {});
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
+
+  const ftsSnippetByConvId = new Map(
+    ftsHits.map((h) => [h.conversationId, h.snippet])
+  );
+
+  const filteredConversations = deferredQuery.trim()
+    ? conversations.filter(
+        (c) =>
+          c.title.toLowerCase().includes(deferredQuery.trim().toLowerCase()) ||
+          ftsSnippetByConvId.has(c.id)
       )
     : conversations;
 
   return (
-    <aside className="flex h-full w-[268px] shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+    <aside className="flex h-full w-full shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:w-[268px] md:pb-0">
       <div className="flex h-13 items-center justify-between px-3.5">
         <div className="flex items-center gap-2">
           <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -149,9 +207,37 @@ export function Sidebar({
           )
         ) : (
           <div className="space-y-3">
+            {(() => {
+              const pinnedItems = filteredConversations.filter((c) => c.isPinned);
+              if (pinnedItems.length === 0) return null;
+              return (
+                <div className="space-y-1">
+                  <p className="px-3 text-[11px] font-medium text-muted-foreground/80">
+                    Pinned
+                  </p>
+                  <div className="flex flex-col space-y-1.5">
+                    {pinnedItems.map((conversation) => (
+                      <ConversationItem
+                        key={conversation.id}
+                        conversation={conversation}
+                        isActive={pathname === `/chat/${conversation.id}`}
+                        searchSnippet={
+                          deferredQuery.trim().length >= 2
+                            ? ftsSnippetByConvId.get(conversation.id)
+                            : undefined
+                        }
+                        onNavigate={onNavigate}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
             {BUCKET_ORDER.map((bucket) => {
               const items = filteredConversations.filter(
-                (c) => getTimeBucket(c.lastMessageAt || c.updatedAt) === bucket
+                (c) =>
+                  !c.isPinned &&
+                  getTimeBucket(c.lastMessageAt || c.updatedAt) === bucket
               );
               if (items.length === 0) return null;
               return (
@@ -165,6 +251,11 @@ export function Sidebar({
                         key={conversation.id}
                         conversation={conversation}
                         isActive={pathname === `/chat/${conversation.id}`}
+                        searchSnippet={
+                          deferredQuery.trim().length >= 2
+                            ? ftsSnippetByConvId.get(conversation.id)
+                            : undefined
+                        }
                         onNavigate={onNavigate}
                       />
                     ))}

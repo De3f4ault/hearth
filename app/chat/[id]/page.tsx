@@ -31,6 +31,7 @@ export default async function ConversationPage({
     <ChatPanel
       key={data.conversation.id}
       conversation={data.conversation}
+      initialDraftText={data.conversation.draftText}
       initialMessages={initialMessages}
       initialMessageMeta={initialMessageMeta}
       defaultModel={defaultModel}
