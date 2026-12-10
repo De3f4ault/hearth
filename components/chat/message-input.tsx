@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -37,7 +38,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import { clearDraft, getDraft, setDraft } from "@/lib/chat/qol-storage";
 import { cn } from "@/lib/utils";
+import type { ApiResponse } from "@/types/api";
+import type { SerializedConversation } from "@/types/chat";
 import type { SerializedModel } from "@/types/ollama";
 import { ModelSelector } from "./model-selector";
 import { StopButton } from "./stop-button";
@@ -187,6 +191,8 @@ function formatBytesLabel(chars: number): string {
 }
 
 interface MessageInputProps {
+  conversationId?: string | null;
+  initialDraftText?: string | null;
   input: string;
   onInputChange: (value: string) => void;
   onSubmit: (composedText?: string, files?: FileUIPart[]) => void;
@@ -210,9 +216,12 @@ interface MessageInputProps {
   isEditingPrompt?: boolean;
   onCancelEdit?: () => void;
   onOpenFilePreview?: (file: ParsedAttachedFile) => void;
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
 export function MessageInput({
+  conversationId,
+  initialDraftText,
   input,
   onInputChange,
   onSubmit,
@@ -236,6 +245,7 @@ export function MessageInput({
   isEditingPrompt = false,
   onCancelEdit,
   onOpenFilePreview,
+  textareaRef: externalTextareaRef,
 }: MessageInputProps) {
   const [pastedChunks, setPastedChunks] = useState<PastedChunk[]>([]);
   const [previewChunk, setPreviewChunk] = useState<PastedChunk | null>(null);
@@ -246,7 +256,8 @@ export function MessageInput({
     string | null
   >(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = externalTextareaRef ?? internalTextareaRef;
 
   function autoResizeTextarea(el: HTMLTextAreaElement) {
     el.style.height = "auto";
@@ -258,7 +269,146 @@ export function MessageInput({
     if (textareaRef.current) {
       autoResizeTextarea(textareaRef.current);
     }
-  }, [input]);
+  }, [input, textareaRef]);
+
+  // Track live input and recent typing for visibilitychange & unmount flush.
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const isTypingRecentlyRef = useRef(false);
+  const typingCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedServerDraftRef = useRef<string>(initialDraftText ?? "");
+  const serverPatchDirtyRef = useRef(false);
+
+  // Restore draft on mount / conversation change with 3-case conflict handling.
+  const restoredForRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = conversationId ?? "new";
+    if (restoredForRef.current === key || isEditingPrompt) return;
+    restoredForRef.current = key;
+
+    const localDraft = getDraft(conversationId);
+    const serverDraft = initialDraftText ?? "";
+    lastSyncedServerDraftRef.current = serverDraft;
+
+    if (localDraft && serverDraft && localDraft !== serverDraft) {
+      // Case 3: Both non-empty & differ — prefer local, offer one-click restore.
+      if (!inputRef.current) {
+        onInputChange(localDraft);
+      }
+      toast("Server draft and local draft differ.", {
+        duration: 10_000,
+        action: {
+          label: "Restore server version",
+          onClick: () => {
+            onInputChange(serverDraft);
+            setDraft(conversationId, serverDraft);
+            lastSyncedServerDraftRef.current = serverDraft;
+            serverPatchDirtyRef.current = false;
+          },
+        },
+      });
+      return;
+    }
+
+    if (serverDraft && !localDraft) {
+      // Case 1: Only server draft exists.
+      if (!inputRef.current) {
+        onInputChange(serverDraft);
+      }
+      setDraft(conversationId, serverDraft);
+      return;
+    }
+
+    if (localDraft && !inputRef.current) {
+      // Case 2: Only local draft exists.
+      onInputChange(localDraft);
+      if (conversationId && localDraft !== serverDraft) {
+        serverPatchDirtyRef.current = true;
+      }
+    }
+  }, [conversationId, initialDraftText, isEditingPrompt, onInputChange]);
+
+  // Debounced localStorage draft persistence (500ms).
+  useEffect(() => {
+    if (isEditingPrompt) return;
+    const timer = setTimeout(() => {
+      setDraft(conversationId, input);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [conversationId, input, isEditingPrompt]);
+
+  // Debounced server-backed draft persistence (800ms) + unmount flush.
+  useEffect(() => {
+    if (!conversationId || isEditingPrompt) return;
+
+    const normalized = input.trim().length > 0 ? input : "";
+    if (normalized === lastSyncedServerDraftRef.current) {
+      serverPatchDirtyRef.current = false;
+      return;
+    }
+
+    serverPatchDirtyRef.current = true;
+    const timer = setTimeout(() => {
+      const payload = input.trim().length > 0 ? input : null;
+      serverPatchDirtyRef.current = false;
+      lastSyncedServerDraftRef.current = payload ?? "";
+      fetch(`/api/conversations/${conversationId}/draft`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draftText: payload }),
+      }).catch(() => {});
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [conversationId, input, isEditingPrompt]);
+
+  useEffect(() => {
+    if (!conversationId) return;
+    return () => {
+      if (!serverPatchDirtyRef.current || isEditingPrompt) return;
+      const val = inputRef.current;
+      const payload = val.trim().length > 0 ? val : null;
+      serverPatchDirtyRef.current = false;
+      fetch(`/api/conversations/${conversationId}/draft`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draftText: payload }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+  }, [conversationId, isEditingPrompt]);
+
+  // Sync latest server draft when tab regains focus (only if composer is empty & idle).
+  useEffect(() => {
+    if (!conversationId) return;
+
+    async function handleVisibilityChange() {
+      if (document.visibilityState !== "visible") return;
+      if (isEditingPrompt || isTypingRecentlyRef.current) return;
+
+      const res = await fetch(`/api/conversations/${conversationId}`, {
+        cache: "no-store",
+      }).catch(() => null);
+      if (!res?.ok) return;
+
+      const body = (await res.json()) as ApiResponse<{
+        conversation: SerializedConversation;
+      }>;
+      if (!body.ok) return;
+
+      const serverDraft = body.data.conversation.draftText ?? "";
+      lastSyncedServerDraftRef.current = serverDraft;
+      if (!inputRef.current.trim() && serverDraft) {
+        onInputChange(serverDraft);
+        setDraft(conversationId, serverDraft);
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [conversationId, isEditingPrompt, onInputChange]);
 
   const isGenerating =
     status === "submitted" || status === "streaming" || isRecoveringStream;
@@ -489,19 +639,20 @@ export function MessageInput({
     if (
       e.key === "Enter" &&
       !e.shiftKey &&
-      !e.metaKey &&
-      !e.ctrlKey &&
+      (e.metaKey || e.ctrlKey || (!e.metaKey && !e.ctrlKey)) &&
       !e.nativeEvent.isComposing
     ) {
       e.preventDefault();
+      clearDraft(conversationId);
+      clearDraft(null);
       submitComposed();
     }
   }
 
   return (
     <>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background via-background/90 to-transparent px-4 pt-6 pb-3">
-        <div className="pointer-events-auto mx-auto w-full max-w-3xl space-y-2">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background via-background/90 to-transparent px-4 pt-6 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-4">
+        <div className="pointer-events-auto mx-auto w-full max-w-4xl space-y-2 md:pr-16">
           {!isCheckingHealth && !isOllamaReachable ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
               <span className="flex items-center gap-2">
@@ -701,6 +852,13 @@ export function MessageInput({
               ref={textareaRef}
               value={input}
               onChange={(e) => {
+                isTypingRecentlyRef.current = true;
+                if (typingCooldownRef.current) {
+                  clearTimeout(typingCooldownRef.current);
+                }
+                typingCooldownRef.current = setTimeout(() => {
+                  isTypingRecentlyRef.current = false;
+                }, 1500);
                 autoResizeTextarea(e.target);
                 onInputChange(e.target.value);
               }}

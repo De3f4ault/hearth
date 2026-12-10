@@ -85,10 +85,22 @@ export function FilePreviewPanel({ file, onClose }: FilePreviewPanelProps) {
     document.body.style.userSelect = "none";
   }
 
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   async function handleCopy() {
     await navigator.clipboard.writeText(file.content);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
   }
 
   const syntaxTheme = resolvedTheme === "light" ? oneLight : oneDark;

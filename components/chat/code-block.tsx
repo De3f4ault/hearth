@@ -3,7 +3,7 @@
 import { Check, Copy } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
-import { useState, type ComponentPropsWithoutRef } from "react";
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import {
   oneDark,
   oneLight,
@@ -36,6 +36,13 @@ export function CodeBlock({
 }: CodeBlockProps) {
   const { resolvedTheme } = useTheme();
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
   const raw = String(children ?? "").replace(/\n$/, "");
   const isBlock = Boolean(className?.includes("language-")) || raw.includes("\n");
 
@@ -74,7 +81,11 @@ export function CodeBlock({
   async function handleCopy() {
     await navigator.clipboard.writeText(raw).catch(() => {});
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
   }
 
   const style = resolvedTheme === "dark" ? oneDark : oneLight;

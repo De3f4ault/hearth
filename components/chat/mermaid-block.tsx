@@ -2,7 +2,7 @@
 
 import { AlertCircle, Check, Code2, Copy, Eye } from "lucide-react";
 import { useTheme } from "next-themes";
-import { memo, useEffect, useId, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 interface MermaidBlockProps {
@@ -146,10 +146,22 @@ function MermaidBlockInner({
     };
   }, [code, cacheKey, waitingForFenceClose, resolvedTheme, renderId]);
 
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   async function handleCopy() {
     await navigator.clipboard.writeText(code).catch(() => {});
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
   }
 
   return (

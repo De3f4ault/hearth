@@ -11,17 +11,22 @@ import {
   Copy,
   Database,
   FileText,
+  GitFork,
   OctagonX,
   Pencil,
   Play,
   RotateCcw,
 } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useProviderUsage } from "@/hooks/use-provider-usage";
@@ -100,10 +105,12 @@ interface MessageBubbleProps {
   isLatestMessage?: boolean;
   index?: number;
   onRetry?: (messageId: string) => void;
-  onRegenerate?: (messageId: string) => void;
+  onRegenerate?: (messageId: string, modelOverride?: string) => void;
+  regenerateModels?: string[];
   onEditPrompt?: (messageId: string, text: string, index: number) => void;
   onSwitchBranch?: (targetMessageId: string) => void;
   onContinue?: (messageId: string) => void;
+  onFork?: (messageId: string) => void;
   onOpenFilePreview?: (file: ParsedAttachedFile) => void;
 }
 
@@ -117,9 +124,11 @@ function MessageBubbleInner({
   index = 0,
   onRetry,
   onRegenerate,
+  regenerateModels = [],
   onEditPrompt,
   onSwitchBranch,
   onContinue,
+  onFork,
   onOpenFilePreview,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
@@ -152,11 +161,23 @@ function MessageBubbleInner({
       ? "ABORTED"
       : meta?.status;
 
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   async function copyMessage() {
     if (!text) return;
     await navigator.clipboard.writeText(text).catch(() => {});
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
   }
 
   if (isUser) {
@@ -175,7 +196,10 @@ function MessageBubbleInner({
       promptText.length > 280 || promptText.split("\n").length > 4;
 
     return (
-      <div className="group flex flex-col items-end gap-1.5">
+      <div
+        data-message-id={message.id}
+        className="group flex flex-col items-end gap-1.5"
+      >
         {imageParts.length > 0 ? (
           <div className="flex max-w-[85%] flex-row-reverse flex-wrap justify-start gap-2 sm:max-w-[75%]">
             {imageParts.map((part, idx) => (
@@ -250,7 +274,7 @@ function MessageBubbleInner({
             />
           ) : null}
 
-          <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <div className="flex items-center gap-0.5 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
             <Button
               type="button"
               variant="ghost"
@@ -286,7 +310,7 @@ function MessageBubbleInner({
   const isAborted = effectiveStatus === "ABORTED";
 
   return (
-    <div className="group">
+    <div data-message-id={message.id} className="group">
       <div
         className={cn(
           "min-w-0 flex-1 space-y-2 rounded-xl px-1 py-0.5",
@@ -380,7 +404,7 @@ function MessageBubbleInner({
               variant="ghost"
               size="icon-xs"
               onClick={() => void copyMessage()}
-              className="opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+              className="opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus:opacity-100"
               aria-label="Copy message"
             >
               {copied ? (
@@ -410,23 +434,76 @@ function MessageBubbleInner({
           ) : null}
 
           {!isError && !isStreaming && onRegenerate ? (
+            <div className="inline-flex items-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={isBusy}
+                onClick={() => onRegenerate(message.id)}
+                className="opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus:opacity-100"
+                aria-label="Regenerate response"
+              >
+                <RotateCcw className="size-3" />
+              </Button>
+              {regenerateModels.length > 0 ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    disabled={isBusy}
+                    className="inline-flex size-5 items-center justify-center rounded text-muted-foreground opacity-100 transition-opacity hover:bg-accent hover:text-foreground focus:outline-none disabled:pointer-events-none disabled:opacity-50 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus:opacity-100"
+                    aria-label="Regenerate with another model"
+                    title="Regenerate with model"
+                  >
+                    <ChevronDown className="size-3" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    side="top"
+                    className="min-w-48 rounded-xl p-1 text-xs"
+                  >
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                        Regenerate with…
+                      </DropdownMenuLabel>
+                      <DropdownMenuItem onClick={() => onRegenerate(message.id)}>
+                        Current Model
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      {regenerateModels.slice(0, 3).map((modelName) => (
+                        <DropdownMenuItem
+                          key={modelName}
+                          onClick={() => onRegenerate(message.id, modelName)}
+                          className="font-mono text-[11px]"
+                        >
+                          <span className="truncate">{modelName}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!isStreaming && onFork ? (
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
               disabled={isBusy}
-              onClick={() => onRegenerate(message.id)}
-              className="opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-              aria-label="Regenerate response"
+              onClick={() => onFork(message.id)}
+              className="opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus:opacity-100"
+              aria-label="Fork from here"
+              title="Fork conversation from this message"
             >
-              <RotateCcw className="size-3" />
+              <GitFork className="size-3" />
             </Button>
           ) : null}
 
           {!isStreaming ? (
             <DropdownMenu>
               <DropdownMenuTrigger
-                className="inline-flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100 focus:outline-none"
+                className="inline-flex size-6 items-center justify-center rounded text-muted-foreground opacity-100 transition-opacity hover:bg-accent hover:text-foreground focus:outline-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus:opacity-100"
                 aria-label="Message usage details"
                 title="Token & quota usage"
               >
@@ -519,9 +596,11 @@ function arePropsEqual(
     prev.isLatestMessage === next.isLatestMessage &&
     prev.onRetry === next.onRetry &&
     prev.onRegenerate === next.onRegenerate &&
+    prev.regenerateModels === next.regenerateModels &&
     prev.onEditPrompt === next.onEditPrompt &&
     prev.onSwitchBranch === next.onSwitchBranch &&
     prev.onContinue === next.onContinue &&
+    prev.onFork === next.onFork &&
     prev.onOpenFilePreview === next.onOpenFilePreview
   );
 }
