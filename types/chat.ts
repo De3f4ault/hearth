@@ -1,4 +1,6 @@
 import type {
+  ConceptRelation,
+  ConceptStatus,
   MessageRole,
   MessageStatus,
   TitleSource,
@@ -27,6 +29,8 @@ export interface SerializedConversation {
   systemPrompt: string | null;
   parameters: ConversationParameters | null;
   activeLeafId: string | null;
+  draftText: string | null;
+  isPinned: boolean;
   /** True when the conversation has at least one STREAMING message.
    *  Computed server-side via Prisma _count so the client never queries messages. */
   hasStreamingMessage: boolean;
@@ -66,4 +70,34 @@ export interface ChatMessageMetadata {
   stopReason?: string | null;
   finishReason?: string | null;
   branchInfo?: ConversationBranchInfo;
+}
+
+export interface ChapterPromptPreview {
+  id: string;
+  preview: string;
+  createdAt: string;
+}
+
+export interface SerializedChapter {
+  id: string;
+  conversationId: string;
+  title: string;
+  startMessageId: string;
+  endMessageId: string;
+  startTime: string;
+  endTime: string;
+  userPrompts: ChapterPromptPreview[];
+}
+
+export interface SerializedConceptNode {
+  messageId: string;
+  conceptId: string;
+  conceptName: string;
+  parentConceptId: string | null;
+  status: ConceptStatus;
+  relation: ConceptRelation;
+  driftScore: number;
+  laneIndex: number;
+  summary: string | null;
+  createdAt: string;
 }

@@ -29,6 +29,7 @@ export const updateConversationSchema = z
     systemPrompt: z.string().max(32000).nullable(),
     parameters: conversationParametersSchema.nullable(),
     activeLeafId: z.string().trim().min(1).nullable(),
+    isPinned: z.boolean(),
   })
   .partial()
   .strict();

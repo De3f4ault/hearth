@@ -118,7 +118,11 @@ export async function upsertUserMessage(input: {
 
     await tx.conversation.update({
       where: { id: input.conversationId },
-      data: { lastMessageAt: new Date(), updatedAt: new Date() },
+      data: {
+        lastMessageAt: new Date(),
+        updatedAt: new Date(),
+        draftText: null,
+      },
     });
 
     return created;

@@ -1,4 +1,4 @@
-import type { Conversation } from "@/lib/generated/prisma/client";
+import type { Conversation, MessageRole } from "@/lib/generated/prisma/client";
 import { parseConversationParameters } from "@/lib/ai/params";
 import type { UpdateConversationInput } from "@/lib/validation/chat";
 import type {
@@ -25,6 +25,8 @@ export function serializeConversation(
     systemPrompt: row.systemPrompt,
     parameters: parseConversationParameters(row.parameters),
     activeLeafId: row.activeLeafId ?? null,
+    draftText: row.draftText ?? null,
+    isPinned: row.isPinned,
     // hasStreamingMessage is computed when the _count relation is included
     // (listConversations). For single-row fetches (getConversation, etc.) it
     // defaults to false — callers that need it must use listConversations.
@@ -38,7 +40,11 @@ export function serializeConversation(
 
 export async function listConversations(): Promise<SerializedConversation[]> {
   const rows = await prisma.conversation.findMany({
-    orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
+    orderBy: [
+      { isPinned: "desc" },
+      { lastMessageAt: "desc" },
+      { id: "desc" },
+    ],
     include: {
       _count: {
         select: {
@@ -50,6 +56,72 @@ export async function listConversations(): Promise<SerializedConversation[]> {
     },
   });
   return rows.map(serializeConversation);
+}
+
+export interface ActivePathMessageMeta {
+  id: string;
+  parentId: string | null;
+  role: MessageRole;
+  createdAt: Date;
+}
+
+export async function getConversationActivePathMeta(id: string): Promise<{
+  conversation: { id: string; activeLeafId: string | null; model: string };
+  messages: ActivePathMessageMeta[];
+} | null> {
+  const row = await prisma.conversation.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      activeLeafId: true,
+      model: true,
+      messages: {
+        select: {
+          id: true,
+          parentId: true,
+          role: true,
+          createdAt: true,
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
+    },
+  });
+
+  if (!row) return null;
+  if (row.messages.length === 0) {
+    return {
+      conversation: {
+        id: row.id,
+        activeLeafId: row.activeLeafId,
+        model: row.model,
+      },
+      messages: [],
+    };
+  }
+
+  const byId = new Map(row.messages.map((m) => [m.id, m]));
+  const leafId =
+    row.activeLeafId && byId.has(row.activeLeafId)
+      ? row.activeLeafId
+      : row.messages[row.messages.length - 1].id;
+
+  const pathReversed: ActivePathMessageMeta[] = [];
+  const visited = new Set<string>();
+  let cursor = byId.get(leafId);
+  while (cursor && !visited.has(cursor.id)) {
+    visited.add(cursor.id);
+    pathReversed.push(cursor);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+
+  return {
+    conversation: {
+      id: row.id,
+      activeLeafId: row.activeLeafId,
+      model: row.model,
+    },
+    messages: pathReversed.reverse(),
+  };
 }
 
 export async function getConversation(
@@ -202,6 +274,7 @@ export async function updateConversation(
       ...(resolvedActiveLeafId !== undefined && {
         activeLeafId: resolvedActiveLeafId,
       }),
+      ...(input.isPinned !== undefined && { isPinned: input.isPinned }),
     },
   });
 

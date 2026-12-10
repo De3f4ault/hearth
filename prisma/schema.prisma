@@ -26,6 +26,19 @@ enum TitleSource {
   USER
 }
 
+enum ConceptStatus {
+  active
+  cleared
+}
+
+enum ConceptRelation {
+  anchor
+  prerequisite_dive
+  continue_branch
+  return_to_main
+  sibling_topic
+}
+
 model Conversation {
   id            String      @id @default(cuid())
   title         String      @default("New Chat")
@@ -34,14 +47,19 @@ model Conversation {
   systemPrompt  String?
   parameters    String?     // JSON-encoded partial overrides (temperature, topP, etc.)
   activeLeafId  String?     // Currently selected leaf Message.id in the branch tree
+  draftText     String?
+  isPinned      Boolean     @default(false)
   lastMessageAt DateTime    @default(now())
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
   messages      Message[]
+  chapters      Chapter[]
+  concepts      Concept[]
 
   @@index([updatedAt(sort: Desc)])
   @@index([lastMessageAt(sort: Desc)])
+  @@index([isPinned(sort: Desc), lastMessageAt(sort: Desc)])
 }
 
 // Convention: Conversation.updatedAt must be explicitly touched in lib/db/messages.ts
@@ -65,12 +83,67 @@ model Message {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  conversation        Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  parent              Message?      @relation("MessageTree", fields: [parentId], references: [id], onDelete: Cascade)
-  children            Message[]     @relation("MessageTree")
+  conversation        Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  parent              Message?         @relation("MessageTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children            Message[]        @relation("MessageTree")
+  messageConcepts     MessageConcept[]
 
   @@index([conversationId, createdAt])
   @@index([conversationId, parentId, createdAt])
+}
+
+model Chapter {
+  id             String   @id @default(cuid())
+  conversationId String
+  title          String
+  startMessageId String
+  endMessageId   String
+  startTime      DateTime
+  endTime        DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, startMessageId])
+  @@index([conversationId, startTime])
+}
+
+// Cross-conversation concept merging/identity is an acknowledged v2 feature,
+// deliberately out of scope here. parentConceptId is strictly scoped to a single conversation.
+model Concept {
+  id              String           @id @default(cuid())
+  conversationId  String
+  name            String
+  parentConceptId String?
+  depth           Int              @default(0)
+  status          ConceptStatus    @default(active)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  conversation    Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  parent          Concept?         @relation("ConceptTree", fields: [parentConceptId], references: [id], onDelete: SetNull)
+  children        Concept[]        @relation("ConceptTree")
+  messages        MessageConcept[]
+
+  @@unique([conversationId, name])
+  @@index([conversationId, status])
+  @@index([parentConceptId])
+}
+
+model MessageConcept {
+  messageId   String
+  conceptId   String
+  relation    ConceptRelation
+  driftScore  Float?
+  summary     String?
+  createdAt   DateTime        @default(now())
+
+  message     Message         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  concept     Concept         @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, conceptId])
+  @@index([conceptId])
 }
 
 model Model {
