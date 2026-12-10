@@ -2,17 +2,39 @@
 
 import { useChat } from "@ai-sdk/react";
 import type { FileUIPart, UIMessage } from "ai";
-import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
+import useSWR from "swr";
 import { useActiveGenerations } from "@/components/providers/active-generations-provider";
 import { useConversations } from "@/hooks/use-conversations";
 import { useModels } from "@/hooks/use-models";
 import { useOllamaHealth } from "@/hooks/use-ollama-health";
 import { useSettings } from "@/hooks/use-settings";
+import { extractMessageParts } from "@/lib/ai/stream";
 import { toUiMessagesAndMeta } from "@/lib/chat/hydrate";
 import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import {
+  clearBranchPosition,
+  clearDraft,
+  clearScrollPosition,
+  getLastUsedModel,
+  getRecentModels,
+  getSavedBranchPosition,
+  recordUsedModel,
+  saveBranchPosition,
+} from "@/lib/chat/qol-storage";
 import type { ApiResponse } from "@/types/api";
 import type {
+  SerializedChapter,
+  SerializedConceptNode,
   SerializedConversation,
   SerializedMessage,
 } from "@/types/chat";
@@ -24,6 +46,7 @@ import { MessageList } from "./message-list";
 
 interface ChatPanelProps {
   conversation?: SerializedConversation;
+  initialDraftText?: string | null;
   initialMessages?: UIMessage[];
   initialMessageMeta?: Record<string, MessageDisplayMeta>;
   defaultModel: string | null;
@@ -38,11 +61,13 @@ interface EditingTarget {
 
 export function ChatPanel({
   conversation,
+  initialDraftText,
   initialMessages = [],
   initialMessageMeta = {},
   defaultModel,
   initialModels,
 }: ChatPanelProps) {
+  const router = useRouter();
   const { mutateConversations } = useConversations();
   const { models: availableModels } = useModels(initialModels);
   const { isReachable, isChecking, recheck } = useOllamaHealth();
@@ -101,10 +126,19 @@ export function ChatPanel({
     setEditingTarget(null);
   }, [conversation?.id]);
 
+  const [recentModels, setRecentModels] = useState<string[]>(() =>
+    getRecentModels()
+  );
+
   useEffect(() => {
     if (conversation || userPickedModelRef.current) return;
+    const savedLast = getLastUsedModel();
+    const validSaved =
+      savedLast && availableModels.some((m) => m.name === savedLast)
+        ? savedLast
+        : null;
     const nextDefault =
-      settings.defaultModel ?? availableModels[0]?.name ?? "";
+      validSaved ?? settings.defaultModel ?? availableModels[0]?.name ?? "";
     if (nextDefault && nextDefault !== selectedModel) {
       setSelectedModel(nextDefault);
     }
@@ -125,6 +159,22 @@ export function ChatPanel({
     selectedModelObj?.capabilities?.includes("vision")
   );
 
+  // Refs for volatile values so callbacks passed to memoized MessageList/MessageBubble stay stable.
+  const selectedModelRef = useRef(selectedModel);
+  selectedModelRef.current = selectedModel;
+  const selectedProviderRef = useRef(selectedProvider);
+  selectedProviderRef.current = selectedProvider;
+  const supportsThinkingRef = useRef(supportsThinking);
+  supportsThinkingRef.current = supportsThinking;
+  const thinkEnabledRef = useRef(thinkEnabled);
+  thinkEnabledRef.current = thinkEnabled;
+  const availableModelsRef = useRef(availableModels);
+  availableModelsRef.current = availableModels;
+  const messageMetaByIdRef = useRef(messageMetaById);
+  messageMetaByIdRef.current = messageMetaById;
+  const isCreatingConversationRef = useRef(isCreatingConversation);
+  isCreatingConversationRef.current = isCreatingConversation;
+
   const {
     messages,
     setMessages,
@@ -136,6 +186,43 @@ export function ChatPanel({
     chat: entry.chat,
   });
 
+  const chapterConvId = conversation?.id ?? activeConvIdRef.current;
+  const shouldFetchChapters = Boolean(chapterConvId && messages.length > 10);
+  const { data: chapters = [], mutate: mutateChapters } = useSWR<
+    SerializedChapter[]
+  >(
+    shouldFetchChapters
+      ? `/api/conversations/${chapterConvId}/chapters`
+      : null,
+    async (url: string) => {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return [];
+      const body = (await res.json()) as ApiResponse<{
+        chapters: SerializedChapter[];
+      }>;
+      return body.ok ? body.data.chapters : [];
+    },
+    { revalidateOnFocus: false }
+  );
+
+  const shouldFetchConcepts = Boolean(chapterConvId && messages.length >= 2);
+  const { data: conceptNodes = [], mutate: mutateConcepts } = useSWR<
+    SerializedConceptNode[]
+  >(
+    shouldFetchConcepts
+      ? `/api/conversations/${chapterConvId}/concepts`
+      : null,
+    async (url: string) => {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return [];
+      const body = (await res.json()) as ApiResponse<{
+        nodes: SerializedConceptNode[];
+      }>;
+      return body.ok ? body.data.nodes : [];
+    },
+    { revalidateOnFocus: false }
+  );
+
   // F5 recovery polling: if a conversation mounted with a STREAMING message
   // (after a full browser reload) and this Chat instance is not actively
   // streaming it via SSE, poll GET /api/conversations/[id] every 500ms.
@@ -146,6 +233,13 @@ export function ChatPanel({
   const [isRecoveringStream, setIsRecoveringStream] = useState(
     lastMsgIsDbStreaming
   );
+  const [suggestState, setSuggestState] = useState<{
+    leadIn: string;
+    suggestions: string[];
+  }>({ leadIn: "", suggestions: [] });
+  const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const prevStatusRef = useRef(status);
+  const suggestAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setIsRecoveringStream(lastMsgIsDbStreaming);
@@ -263,6 +357,12 @@ export function ChatPanel({
     }
 
     setInput("");
+    clearDraft(convId);
+    clearDraft(null);
+    clearScrollPosition(convId);
+    setSuggestState({ leadIn: "", suggestions: [] });
+    recordUsedModel(selectedModel);
+    setRecentModels(getRecentModels());
     await mutateConversations(
       (prev) =>
         prev?.map((c) =>
@@ -291,64 +391,87 @@ export function ChatPanel({
     }
   }
 
-  async function handleRetryOrRegenerate(messageId?: string) {
-    const convId = activeConvIdRef.current;
-    if (convId) {
-      await mutateConversations(
-        (prev) =>
-          prev?.map((c) =>
-            c.id === convId ? { ...c, hasStreamingMessage: true } : c
-          ),
-        { revalidate: false }
+  const handleRetryOrRegenerate = useCallback(
+    async (messageId?: string, modelOverride?: string) => {
+      const targetModel = modelOverride ?? selectedModelRef.current;
+      const targetModelObj = availableModelsRef.current.find(
+        (m) => m.name === targetModel
       );
-    }
+      const targetProvider = targetModelObj?.provider;
+      const targetSupportsThinking = Boolean(
+        targetModelObj?.capabilities?.includes("thinking")
+      );
 
-    try {
-      await regenerate({
-        ...(messageId ? { messageId } : {}),
-        body: {
-          model: selectedModel,
-          ...(selectedProvider ? { provider: selectedProvider } : {}),
-          ...(supportsThinking ? { think: thinkEnabled } : {}),
-        },
-      });
-    } catch {
-      await mutateConversations();
-    }
-  }
-
-  function handleEditPrompt(messageId: string, text: string, index: number) {
-    const parentId = messageMetaById[messageId]?.parentId ?? null;
-    setEditingTarget({ messageId, parentId, index });
-    setInput(text);
-  }
-
-  async function handleSwitchBranch(targetMessageId: string) {
-    const convId = activeConvIdRef.current;
-    if (!convId) return;
-
-    try {
-      const res = await fetch(`/api/conversations/${convId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ activeLeafId: targetMessageId }),
-      });
-      const body = (await res.json()) as ApiResponse<{
-        conversation: SerializedConversation;
-        messages?: SerializedMessage[];
-      }>;
-      if (!res.ok || !body.ok || !body.data.messages) {
-        toast.error("Failed to switch version");
-        return;
+      const convId = activeConvIdRef.current;
+      if (convId) {
+        await mutateConversations(
+          (prev) =>
+            prev?.map((c) =>
+              c.id === convId ? { ...c, hasStreamingMessage: true } : c
+            ),
+          { revalidate: false }
+        );
       }
 
-      const { uiMessages, metaById } = toUiMessagesAndMeta(body.data.messages);
-      setMessages(uiMessages);
-      syncEntryMeta(entryKeyRef.current, metaById);
-    } catch {
-      toast.error("Failed to switch version");
-    }
-  }
+      try {
+        await regenerate({
+          ...(messageId ? { messageId } : {}),
+          body: {
+            model: targetModel,
+            ...(targetProvider ? { provider: targetProvider } : {}),
+            ...(targetSupportsThinking
+              ? { think: thinkEnabledRef.current }
+              : {}),
+          },
+        });
+      } catch {
+        await mutateConversations();
+      }
+    },
+    [mutateConversations, regenerate]
+  );
+
+  const handleEditPrompt = useCallback(
+    (messageId: string, text: string, index: number) => {
+      const parentId = messageMetaByIdRef.current[messageId]?.parentId ?? null;
+      setEditingTarget({ messageId, parentId, index });
+      setInput(text);
+    },
+    []
+  );
+
+  const handleSwitchBranch = useCallback(
+    async (targetMessageId: string) => {
+      const convId = activeConvIdRef.current;
+      if (!convId) return;
+
+      try {
+        const res = await fetch(`/api/conversations/${convId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ activeLeafId: targetMessageId }),
+        });
+        const body = (await res.json()) as ApiResponse<{
+          conversation: SerializedConversation;
+          messages?: SerializedMessage[];
+        }>;
+        if (!res.ok || !body.ok || !body.data.messages) {
+          toast.error("Failed to switch version");
+          return;
+        }
+
+        const { uiMessages, metaById } = toUiMessagesAndMeta(body.data.messages);
+        setMessages(uiMessages);
+        syncEntryMeta(entryKeyRef.current, metaById);
+        saveBranchPosition(convId, targetMessageId);
+        void mutateChapters();
+        void mutateConcepts();
+      } catch {
+        toast.error("Failed to switch version");
+      }
+    },
+    [mutateChapters, mutateConcepts, setMessages, syncEntryMeta]
+  );
 
   async function handleUpdateConversationNumCtx(nextNumCtx: number) {
     const prevNumCtx = convNumCtx;
@@ -398,6 +521,87 @@ export function ChatPanel({
 
   const effectiveStatus = isRecoveringStream ? "streaming" : status;
   const effectiveNumCtx = convNumCtx ?? settings.defaultNumCtx;
+
+  // Restore saved branch position on conversation load if it differs from DB activeLeafId.
+  const restoredBranchConvRef = useRef<string | null>(null);
+  useEffect(() => {
+    const convId = conversation?.id;
+    if (!convId || restoredBranchConvRef.current === convId) return;
+    restoredBranchConvRef.current = convId;
+
+    if (effectiveStatus === "streaming" || effectiveStatus === "submitted") {
+      return;
+    }
+
+    const savedLeaf = getSavedBranchPosition(convId);
+    if (!savedLeaf || savedLeaf === conversation.activeLeafId) return;
+
+    let cancelled = false;
+    fetch(`/api/conversations/${convId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activeLeafId: savedLeaf }),
+    })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          clearBranchPosition(convId);
+          return;
+        }
+        const body = (await res.json()) as ApiResponse<{
+          conversation: SerializedConversation;
+          messages?: SerializedMessage[];
+        }>;
+        if (!body.ok || !body.data.messages || cancelled) return;
+        const { uiMessages, metaById } = toUiMessagesAndMeta(body.data.messages);
+        setMessages(uiMessages);
+        syncEntryMeta(entryKeyRef.current, metaById);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    conversation?.id,
+    conversation?.activeLeafId,
+    effectiveStatus,
+    setMessages,
+    syncEntryMeta,
+  ]);
+
+  // Esc shortcut: stop active generation.
+  useEffect(() => {
+    function handleGlobalStop() {
+      if (
+        effectiveStatus === "submitted" ||
+        effectiveStatus === "streaming" ||
+        isRecoveringStream
+      ) {
+        void stopStream(entryKeyRef.current, "Cancelled by user");
+      }
+    }
+    window.addEventListener("hearth:stop-generation", handleGlobalStop);
+    return () =>
+      window.removeEventListener("hearth:stop-generation", handleGlobalStop);
+  }, [effectiveStatus, isRecoveringStream, stopStream]);
+
+  const regenerateModels = useMemo(
+    () =>
+      [
+        ...recentModels.filter(
+          (name) =>
+            name !== selectedModel &&
+            availableModels.some((m) => m.name === name)
+        ),
+        ...availableModels
+          .map((m) => m.name)
+          .filter(
+            (name) => name !== selectedModel && !recentModels.includes(name)
+          ),
+      ].slice(0, 3),
+    [recentModels, selectedModel, availableModels]
+  );
   const [previewFile, setPreviewFile] = useState<ParsedAttachedFile | null>(
     null
   );
@@ -406,38 +610,229 @@ export function ChatPanel({
     setPreviewFile(null);
   }, [conversation?.id]);
 
-  async function handleContinue(messageId: string) {
-    if (!selectedModel || isCreatingConversation) return;
-    const convId = activeConvIdRef.current;
-    if (!convId) return;
+  const handleOpenFilePreview = useCallback((file: ParsedAttachedFile) => {
+    setPreviewFile(file);
+  }, []);
 
-    await mutateConversations(
-      (prev) =>
-        prev?.map((c) =>
-          c.id === convId ? { ...c, hasStreamingMessage: true } : c
-        ),
-      { revalidate: false }
-    );
+  const handleClosePreviewFile = useCallback(() => {
+    setPreviewFile(null);
+  }, []);
 
-    try {
-      await regenerate({
-        messageId,
-        body: {
-          continueMessageId: messageId,
-          model: selectedModel,
-          ...(selectedProvider ? { provider: selectedProvider } : {}),
-          ...(supportsThinking ? { think: thinkEnabled } : {}),
-        },
-      });
-    } catch {
-      await mutateConversations();
+  const handleContinue = useCallback(
+    async (messageId: string) => {
+      if (!selectedModelRef.current || isCreatingConversationRef.current) return;
+      const convId = activeConvIdRef.current;
+      if (!convId) return;
+
+      await mutateConversations(
+        (prev) =>
+          prev?.map((c) =>
+            c.id === convId ? { ...c, hasStreamingMessage: true } : c
+          ),
+        { revalidate: false }
+      );
+
+      try {
+        await regenerate({
+          messageId,
+          body: {
+            continueMessageId: messageId,
+            model: selectedModelRef.current,
+            ...(selectedProviderRef.current
+              ? { provider: selectedProviderRef.current }
+              : {}),
+            ...(supportsThinkingRef.current
+              ? { think: thinkEnabledRef.current }
+              : {}),
+          },
+        });
+      } catch {
+        await mutateConversations();
+      }
+    },
+    [mutateConversations, regenerate]
+  );
+
+  const handleFork = useCallback(
+    async (messageId: string) => {
+      const convId = activeConvIdRef.current;
+      if (!convId) return;
+
+      try {
+        const res = await fetch(`/api/conversations/${convId}/fork`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messageId }),
+        });
+        const body = (await res.json()) as ApiResponse<{
+          conversation: SerializedConversation;
+        }>;
+        if (!res.ok || !body.ok) {
+          toast.error(!body.ok ? body.error.message : "Failed to fork conversation");
+          return;
+        }
+
+        await mutateConversations(
+          (prev) => [body.data.conversation, ...(prev ?? [])],
+          { revalidate: false }
+        );
+        toast.success("Forked conversation");
+        router.push(`/chat/${body.data.conversation.id}`);
+      } catch {
+        toast.error("Failed to fork conversation");
+      }
+    },
+    [mutateConversations, router]
+  );
+
+  useEffect(() => {
+    setSuggestState({ leadIn: "", suggestions: [] });
+    suggestAbortRef.current?.abort();
+    suggestAbortRef.current = null;
+  }, [conversation?.id]);
+
+  const prevChapterStatusRef = useRef(status);
+  useEffect(() => {
+    const prev = prevChapterStatusRef.current;
+    prevChapterStatusRef.current = status;
+    const justFinished =
+      (prev === "streaming" || prev === "submitted") && status === "ready";
+    if (!justFinished || !chapterConvId) return;
+
+    const timer = setTimeout(() => {
+      if (messages.length > 10) {
+        void mutateChapters();
+      }
+      if (messages.length >= 2) {
+        void mutateConcepts();
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [status, chapterConvId, messages.length, mutateChapters, mutateConcepts]);
+
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = status;
+
+    if (status === "submitted" || status === "streaming") {
+      setSuggestState({ leadIn: "", suggestions: [] });
+      suggestAbortRef.current?.abort();
+      suggestAbortRef.current = null;
+      return;
     }
-  }
+
+    const justFinished =
+      (prev === "streaming" || prev === "submitted") && status === "ready";
+    if (!justFinished || !settings.showSuggestions) return;
+
+    const lastMsg = messages[messages.length - 1];
+    if (!lastMsg || lastMsg.role !== "assistant") return;
+    if (messageMetaById[lastMsg.id]?.status === "ABORTED") return;
+
+    const { text: lastText } = extractMessageParts(lastMsg.parts);
+    const trimmedLast = lastText.trim();
+    const wordCount = trimmedLast ? trimmedLast.split(/\s+/).length : 0;
+    if (wordCount < 200) return;
+
+    const recentPayload = messages
+      .slice(-3)
+      .filter((m): m is UIMessage & { role: "user" | "assistant" } =>
+        m.role === "user" || m.role === "assistant"
+      )
+      .map((m) => ({
+        role: m.role,
+        content: extractMessageParts(m.parts).text,
+      }))
+      .filter((m) => m.content.trim().length > 0);
+
+    if (recentPayload.length === 0) return;
+
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
+
+    void fetch("/api/chat/suggest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: recentPayload,
+        model: selectedModel || undefined,
+      }),
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as ApiResponse<{
+          leadIn: string;
+          suggestions: string[];
+        }>;
+        if (controller.signal.aborted || !body.ok) return;
+        setSuggestState({
+          leadIn: body.data.leadIn ?? "",
+          suggestions: body.data.suggestions ?? [],
+        });
+      })
+      .catch(() => {
+        // Ignore abort or background suggestion errors.
+      });
+  }, [
+    status,
+    messages,
+    messageMetaById,
+    settings.showSuggestions,
+    selectedModel,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      suggestAbortRef.current?.abort();
+    };
+  }, []);
+
+  const focusComposer = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = composerTextareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  }, []);
+
+  const handleQuoteText = useCallback(
+    (quotedMarkdown: string) => {
+      setInput((prev) => {
+        if (!prev.trim()) return quotedMarkdown;
+        const separator = prev.endsWith("\n") ? "\n" : "\n\n";
+        return `${prev}${separator}${quotedMarkdown}`;
+      });
+      focusComposer();
+    },
+    [focusComposer]
+  );
+
+  const handleSelectSuggestion = useCallback(
+    (prompt: string) => {
+      setInput(prompt);
+      setSuggestState({ leadIn: "", suggestions: [] });
+      focusComposer();
+    },
+    [focusComposer]
+  );
+
+  const handleSelectPrompt = useCallback(
+    (prompt: string) => {
+      setInput(prompt);
+      focusComposer();
+    },
+    [focusComposer]
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       <div className="relative flex min-w-0 flex-1 flex-col">
         <MessageList
+          conversationId={conversation?.id ?? null}
           messages={messages}
           status={effectiveStatus}
           isRecoveringStream={isRecoveringStream}
@@ -445,18 +840,31 @@ export function ChatPanel({
           selectedModel={selectedModel}
           availableModels={availableModels}
           messageMetaById={messageMetaById}
-          onSelectPrompt={(prompt) => setInput(prompt)}
-          onRetry={(id) => void handleRetryOrRegenerate(id)}
-          onRegenerate={(id) => void handleRetryOrRegenerate(id)}
+          chapters={chapters}
+          conceptNodes={conceptNodes}
+          suggestionLeadIn={
+            settings.showSuggestions ? suggestState.leadIn : ""
+          }
+          suggestions={settings.showSuggestions ? suggestState.suggestions : []}
+          onSelectPrompt={handleSelectPrompt}
+          onSelectSuggestion={handleSelectSuggestion}
+          onQuoteText={handleQuoteText}
+          onRetry={handleRetryOrRegenerate}
+          onRegenerate={handleRetryOrRegenerate}
+          regenerateModels={regenerateModels}
           onEditPrompt={handleEditPrompt}
-          onSwitchBranch={(targetId) => void handleSwitchBranch(targetId)}
-          onContinue={(id) => void handleContinue(id)}
-          onOpenFilePreview={setPreviewFile}
+          onSwitchBranch={handleSwitchBranch}
+          onContinue={handleContinue}
+          onFork={handleFork}
+          onOpenFilePreview={handleOpenFilePreview}
         />
 
         <MessageInput
+          conversationId={conversation?.id ?? null}
+          initialDraftText={initialDraftText ?? conversation?.draftText ?? null}
           input={input}
           onInputChange={setInput}
+          textareaRef={composerTextareaRef}
           onSubmit={(composedText, files) => void handleSubmit(composedText, files)}
           onStop={() => void stopStream(entryKeyRef.current, "Cancelled by user")}
           status={effectiveStatus}
@@ -487,14 +895,14 @@ export function ChatPanel({
             setEditingTarget(null);
             setInput("");
           }}
-          onOpenFilePreview={setPreviewFile}
+          onOpenFilePreview={handleOpenFilePreview}
         />
       </div>
 
       {previewFile ? (
         <FilePreviewPanel
           file={previewFile}
-          onClose={() => setPreviewFile(null)}
+          onClose={handleClosePreviewFile}
         />
       ) : null}
     </div>
