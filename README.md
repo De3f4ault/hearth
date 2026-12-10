@@ -111,9 +111,16 @@ docker compose up --build -d
 ```
 
 - Hearth UI: [http://localhost:3000](http://localhost:3000)
+- The default Compose port is bound to localhost and is not exposed to other devices on the LAN.
 - Hearth reaches Ollama over the Compose network at `http://ollama:11434` (`OLLAMA_BASE_URL`).
 - SQLite data persists in the `hearth_data` volume (`/app/data/hearth.db`).
 - Downloaded Ollama models persist in the `ollama_data` volume (`/root/.ollama`).
+
+For LAN access through the Caddy HTTPS overlay, run:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build -d
+```
 
 ---
 

@@ -5,11 +5,11 @@
   "scripts": {
     "predev": "node scripts/ensure-env.mjs",
     "dev": "next dev --turbopack",
-    "dev:lan": "node scripts/ensure-env.mjs && NODE_OPTIONS=\"--use-system-ca\" next dev --turbopack -H 0.0.0.0 --experimental-https --experimental-https-key .certs/hearth-key.pem --experimental-https-cert .certs/hearth.pem",
+    "dev:lan": "node scripts/ensure-env.mjs && node scripts/warn-lan-exposure.mjs && NODE_OPTIONS=\"--use-system-ca\" next dev --turbopack -H 0.0.0.0 --experimental-https --experimental-https-key .certs/hearth-key.pem --experimental-https-cert .certs/hearth.pem",
     "build": "next build --turbopack",
     "prestart": "node scripts/ensure-env.mjs",
     "start": "next start",
-    "start:lan": "node scripts/ensure-env.mjs && next start -H 0.0.0.0",
+    "start:lan": "node scripts/ensure-env.mjs && node scripts/warn-lan-exposure.mjs && next start -H 0.0.0.0",
     "start:https": "NODE_OPTIONS=\"--use-system-ca\" node scripts/start-https.mjs",
     "lint": "eslint",
     "postinstall": "prisma generate"

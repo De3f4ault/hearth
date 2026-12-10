@@ -17,7 +17,7 @@ services:
     depends_on:
       - ollama
     ports:
-      - "0.0.0.0:3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=file:/app/data/hearth.db
