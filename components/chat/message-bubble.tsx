@@ -30,7 +30,7 @@ import { extractMessageParts } from "@/lib/ai/stream";
 import {
   formatAttachmentSize,
   parseUserMessageAttachments,
-  type ParsedAttachedFile,
+  type PreviewAttachment,
 } from "@/lib/chat/attached-files";
 import type { MessageStatus } from "@/lib/generated/prisma/enums";
 import { cn } from "@/lib/utils";
@@ -104,7 +104,7 @@ interface MessageBubbleProps {
   onEditPrompt?: (messageId: string, text: string, index: number) => void;
   onSwitchBranch?: (targetMessageId: string) => void;
   onContinue?: (messageId: string) => void;
-  onOpenFilePreview?: (file: ParsedAttachedFile) => void;
+  onOpenFilePreview?: (file: PreviewAttachment) => void;
 }
 
 function MessageBubbleInner({
@@ -171,75 +171,109 @@ function MessageBubbleInner({
     );
 
     const { attachments, promptText } = parseUserMessageAttachments(text);
+    const hasAttachments = imageParts.length > 0 || attachments.length > 0;
     const isLongPrompt =
       promptText.length > 280 || promptText.split("\n").length > 4;
 
     return (
       <div className="group flex flex-col items-end gap-1.5">
-        {imageParts.length > 0 ? (
-          <div className="flex max-w-[85%] flex-row-reverse flex-wrap justify-start gap-2 sm:max-w-[75%]">
-            {imageParts.map((part, idx) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={`${part.filename ?? "image"}-${idx}`}
-                src={part.url}
-                alt={part.filename ?? "Uploaded image"}
-                className="size-24 rounded-xl border border-border/60 object-cover shadow-xs"
-              />
-            ))}
-          </div>
-        ) : null}
+        <div
+          className={cn(
+            hasAttachments
+              ? "max-w-[85%] space-y-2 rounded-2xl border border-border/70 bg-muted/50 p-2.5 sm:max-w-[75%]"
+              : "contents"
+          )}
+        >
+          {imageParts.length > 0 ? (
+            <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
+              {imageParts.map((part, idx) => (
+                <button
+                  key={`${part.filename ?? "image"}-${idx}`}
+                  type="button"
+                  onClick={() =>
+                    onOpenFilePreview?.({
+                      kind: "image",
+                      filename: part.filename ?? "Uploaded image",
+                      mediaType: part.mediaType,
+                      url: part.url,
+                    })
+                  }
+                  aria-label={`Open ${part.filename ?? "image"} in side viewer`}
+                  title="Open image in side viewer"
+                  className="group/image cursor-zoom-in rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={part.url}
+                    alt={part.filename ?? "Uploaded image"}
+                    className="size-24 rounded-xl border border-border/60 object-cover shadow-xs transition-opacity group-hover/image:opacity-85"
+                  />
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-        {attachments.length > 0 ? (
-          <div className="flex max-w-[85%] flex-wrap justify-end gap-2 sm:max-w-[75%]">
-            {attachments.map((att, idx) => (
-              <button
-                key={`${att.filename}-${idx}`}
-                type="button"
-                onClick={() => onOpenFilePreview?.(att)}
-                title="Open in side viewer"
-                className="inline-flex items-center gap-2 rounded-xl border border-border/70 bg-card px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
-              >
-                <FileText className="size-4 shrink-0 text-sky-400" />
-                <div className="min-w-0">
-                  <p className="max-w-44 truncate font-medium leading-tight text-foreground">
-                    {att.filename}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {att.lang.toUpperCase()} · {formatAttachmentSize(att.sizeBytes)}
-                  </p>
-                </div>
-              </button>
-            ))}
-          </div>
-        ) : null}
+          {attachments.length > 0 ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              {attachments.map((att, idx) => (
+                <button
+                  key={`${att.filename}-${idx}`}
+                  type="button"
+                  onClick={() => onOpenFilePreview?.(att)}
+                  title="Open in side viewer"
+                  className="inline-flex min-h-14 max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
+                >
+                  <FileText className="size-4 shrink-0 text-sky-400" />
+                  <div className="min-w-0">
+                    <p className="max-w-44 truncate font-medium leading-tight text-foreground">
+                      {att.filename}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {att.lang.toUpperCase()} ·{" "}
+                      {formatAttachmentSize(att.sizeBytes)}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-        {promptText ? (
-          <div className="relative max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground sm:max-w-[75%]">
+          {promptText ? (
             <div
               className={cn(
-                isLongPrompt && !isPromptExpanded && "line-clamp-4 pr-6"
+                "relative text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground",
+                hasAttachments
+                  ? "px-1"
+                  : "max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 sm:max-w-[75%]"
               )}
             >
-              {promptText}
-            </div>
-            {isLongPrompt ? (
-              <button
-                type="button"
-                onClick={() => setIsPromptExpanded((prev) => !prev)}
-                aria-label={isPromptExpanded ? "Collapse text" : "Expand text"}
-                title={isPromptExpanded ? "Collapse text" : "Expand text"}
-                className="mt-1 ml-auto flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
-              >
-                {isPromptExpanded ? (
-                  <ChevronUp className="size-3.5" />
-                ) : (
-                  <ChevronDown className="size-3.5" />
+              <div
+                className={cn(
+                  isLongPrompt && !isPromptExpanded && "line-clamp-4 pr-6"
                 )}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+              >
+                {promptText}
+              </div>
+              {isLongPrompt ? (
+                <button
+                  type="button"
+                  onClick={() => setIsPromptExpanded((prev) => !prev)}
+                  aria-label={
+                    isPromptExpanded ? "Collapse text" : "Expand text"
+                  }
+                  title={isPromptExpanded ? "Collapse text" : "Expand text"}
+                  className="mt-1 ml-auto flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
+                >
+                  {isPromptExpanded ? (
+                    <ChevronUp className="size-3.5" />
+                  ) : (
+                    <ChevronDown className="size-3.5" />
+                  )}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
           {meta?.branchInfo && onSwitchBranch ? (

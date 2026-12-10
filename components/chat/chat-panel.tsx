@@ -10,7 +10,7 @@ import { useModels } from "@/hooks/use-models";
 import { useOllamaHealth } from "@/hooks/use-ollama-health";
 import { useSettings } from "@/hooks/use-settings";
 import { toUiMessagesAndMeta } from "@/lib/chat/hydrate";
-import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import type { PreviewAttachment } from "@/lib/chat/attached-files";
 import type { ApiResponse } from "@/types/api";
 import type {
   SerializedConversation,
@@ -60,6 +60,8 @@ export function ChatPanel({
   const activeConvIdRef = useRef<string | undefined>(conversation?.id);
 
   const [input, setInput] = useState("");
+  const [inputFocusRequest, setInputFocusRequest] = useState(0);
+  const [quotedTexts, setQuotedTexts] = useState<string[]>([]);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [editingTarget, setEditingTarget] = useState<EditingTarget | null>(
     null
@@ -291,6 +293,13 @@ export function ChatPanel({
     }
   }
 
+  function handleQuoteSelection(text: string) {
+    const quote = text.trim();
+    if (!quote) return;
+    setQuotedTexts((current) => [...current, quote]);
+    setInputFocusRequest((request) => request + 1);
+  }
+
   async function handleRetryOrRegenerate(messageId?: string) {
     const convId = activeConvIdRef.current;
     if (convId) {
@@ -398,7 +407,7 @@ export function ChatPanel({
 
   const effectiveStatus = isRecoveringStream ? "streaming" : status;
   const effectiveNumCtx = convNumCtx ?? settings.defaultNumCtx;
-  const [previewFile, setPreviewFile] = useState<ParsedAttachedFile | null>(
+  const [previewFile, setPreviewFile] = useState<PreviewAttachment | null>(
     null
   );
 
@@ -446,6 +455,7 @@ export function ChatPanel({
           availableModels={availableModels}
           messageMetaById={messageMetaById}
           onSelectPrompt={(prompt) => setInput(prompt)}
+          onQuoteSelection={handleQuoteSelection}
           onRetry={(id) => void handleRetryOrRegenerate(id)}
           onRegenerate={(id) => void handleRetryOrRegenerate(id)}
           onEditPrompt={handleEditPrompt}
@@ -457,6 +467,14 @@ export function ChatPanel({
         <MessageInput
           input={input}
           onInputChange={setInput}
+          focusRequest={inputFocusRequest}
+          quotedTexts={quotedTexts}
+          onRemoveQuote={(index) =>
+            setQuotedTexts((current) =>
+              current.filter((_, quoteIndex) => quoteIndex !== index)
+            )
+          }
+          onClearQuotes={() => setQuotedTexts([])}
           onSubmit={(composedText, files) => void handleSubmit(composedText, files)}
           onStop={() => void stopStream(entryKeyRef.current, "Cancelled by user")}
           status={effectiveStatus}

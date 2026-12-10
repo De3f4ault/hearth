@@ -226,10 +226,10 @@ export function ConversationItem({
     <>
       <div
         className={cn(
-          "group relative flex items-center rounded-lg transition-colors",
+          "group relative flex items-center rounded-lg transition-colors before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary before:content-['']",
           isActive
-            ? "bg-sidebar-accent text-sidebar-accent-foreground"
-            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
+            ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs before:opacity-100"
+            : "text-sidebar-foreground/80 before:opacity-0 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
         )}
         onContextMenu={handleContextMenu}
       >
@@ -237,7 +237,7 @@ export function ConversationItem({
           href={`/chat/${conversation.id}`}
           onClick={onNavigate}
           title={conversation.title}
-          className="flex min-w-0 flex-1 items-center px-3 py-2 text-sm"
+          className="flex min-w-0 flex-1 items-center px-3 py-2.5 text-sm"
         >
           <span className="truncate leading-snug">{conversation.title}</span>
         </Link>

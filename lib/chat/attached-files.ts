@@ -6,6 +6,15 @@ export interface ParsedAttachedFile {
   kind: "file" | "pasted";
 }
 
+export interface AttachedImagePreview {
+  filename: string;
+  mediaType: string;
+  url: string;
+  kind: "image";
+}
+
+export type PreviewAttachment = ParsedAttachedFile | AttachedImagePreview;
+
 const BLOCK_REGEX =
   /\[(File|Pasted):\s*([^\]]+)\]\n(`{3,})([^\n]*)\n([\s\S]*?)\n\3(?=\n|$)/g;
 

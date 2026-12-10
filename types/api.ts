@@ -8,7 +8,10 @@ export type ApiErrorCode =
   | "DELETE_FAILED"
   | "VISION_NOT_SUPPORTED"
   | "NOT_FOUND"
-  | "INTERNAL_ERROR";
+  | "INTERNAL_ERROR"
+  | "AUTH_NOT_CONFIGURED"
+  | "RATE_LIMITED"
+  | "UNAUTHORIZED";
 
 export interface ApiError {
   code: ApiErrorCode;

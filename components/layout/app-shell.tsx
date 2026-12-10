@@ -5,7 +5,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Sidebar } from "@/components/conversations/sidebar";
+import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { useSettings } from "@/hooks/use-settings";
+import type { SettingsSectionId } from "@/components/settings/settings-form";
 import type { SettingsMap } from "@/lib/validation/settings";
 import type { SerializedConversation } from "@/types/chat";
 import { Topbar } from "./topbar";
@@ -25,6 +27,14 @@ export function AppShell({
   const { settings, updateSettings } = useSettings(initialSettings);
   const sidebarCollapsed = settings.sidebarCollapsed;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSectionId>("general");
+
+  function openSettings(section: SettingsSectionId) {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }
 
   useEffect(() => {
     function handleGlobalKeyDown(e: KeyboardEvent) {
@@ -74,6 +84,7 @@ export function AppShell({
           <Sidebar
             initialConversations={initialConversations}
             onCollapse={() => void toggleDesktopSidebar()}
+            onOpenSettings={openSettings}
           />
         </div>
       )}
@@ -83,6 +94,7 @@ export function AppShell({
           <Sidebar
             initialConversations={initialConversations}
             onNavigate={() => setMobileOpen(false)}
+            onOpenSettings={openSettings}
           />
         </SheetContent>
       </Sheet>
@@ -95,6 +107,15 @@ export function AppShell({
         />
         <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
       </div>
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        initialSettings={initialSettings}
+        initialModels={[]}
+        initialDefaultModel={initialSettings.defaultModel}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+      />
     </div>
   );
 }
