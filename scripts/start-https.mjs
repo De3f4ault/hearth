@@ -4,6 +4,7 @@ import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import "./ensure-env.mjs";
+import "./warn-lan-exposure.mjs";
 
 const ROOT = process.cwd();
 const CERT_PATH = path.join(ROOT, ".certs", "hearth.pem");

@@ -66,16 +66,29 @@ const FONT_SIZE_OPTIONS = [
 interface SettingsFormProps {
   initialSettings: SettingsMap;
   initialModels: SerializedModel[];
+  section?: SettingsSectionId;
+  embedded?: boolean;
 }
+
+export type SettingsSectionId =
+  | "general"
+  | "models"
+  | "appearance"
+  | "advanced";
 
 export function SettingsForm({
   initialSettings,
   initialModels,
+  section,
+  embedded = false,
 }: SettingsFormProps) {
   const router = useRouter();
   const { setTheme } = useTheme();
   const { settings, updateSettings } = useSettings(initialSettings);
-  const { models } = useModels(initialModels);
+  const { models } = useModels(
+    initialModels,
+    section === undefined || section === "models"
+  );
 
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle"
@@ -322,35 +335,59 @@ export function SettingsForm({
     KEEP_ALIVE_OPTIONS.find(
       (opt) => opt.value === String(settings.defaultKeepAlive)
     )?.label ?? String(settings.defaultKeepAlive);
+  const showSection = (target: SettingsSectionId) =>
+    section === undefined || section === target;
+  const saveIndicator =
+    saveState === "saving" ? (
+      <span>Saving…</span>
+    ) : saveState === "saved" ? (
+      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+        <Check className="size-3.5" />
+        Saved
+      </span>
+    ) : null;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
-        <div>
-          <h1 className="text-lg font-semibold">Settings</h1>
-          <p className="text-xs text-muted-foreground">
-            Default model parameters and workspace preferences
-          </p>
+    <div
+      className={cn(
+        "flex flex-col",
+        embedded ? "min-h-0" : "h-full overflow-hidden"
+      )}
+    >
+      {embedded ? (
+        <div
+          className="flex h-8 shrink-0 items-center justify-end px-5 text-xs text-muted-foreground"
+          aria-live="polite"
+        >
+          {saveIndicator}
         </div>
+      ) : (
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
+          <div>
+            <h1 className="text-lg font-semibold">Settings</h1>
+            <p className="text-xs text-muted-foreground">
+              Default model parameters and workspace preferences
+            </p>
+          </div>
 
-        <div className="h-5 text-xs text-muted-foreground" aria-live="polite">
-          {saveState === "saving" ? (
-            <span>Saving…</span>
-          ) : saveState === "saved" ? (
-            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-              <Check className="size-3.5" />
-              Saved
-            </span>
-          ) : null}
+          <div className="h-5 text-xs text-muted-foreground" aria-live="polite">
+            {saveIndicator}
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto px-6 py-6">
+      <div
+        className={cn(
+          "px-6 py-6",
+          !embedded && "flex-1 overflow-y-auto",
+          embedded && "px-5 py-2"
+        )}
+      >
         <div className="mx-auto max-w-2xl space-y-8 pb-10">
-          {/* ── Models ─────────────────────────────────────────────────────── */}
+          <div hidden={!showSection("models")}>
           <section className="space-y-4">
             <div>
-              <h2 className="text-sm font-semibold">Models</h2>
+              <h2 className="text-sm font-semibold">New conversations</h2>
               <p className="text-xs text-muted-foreground">
                 Choose which model new conversations start with.
               </p>
@@ -416,9 +453,10 @@ export function SettingsForm({
             </div>
           </section>
 
-          <Separator />
+          {!embedded ? <Separator /> : null}
+          </div>
 
-          {/* ── Chat Defaults ──────────────────────────────────────────────── */}
+          <div hidden={!showSection("general")}>
           <section className="space-y-5">
             <div>
               <h2 className="text-sm font-semibold">Chat Defaults</h2>
@@ -656,9 +694,10 @@ export function SettingsForm({
             </div>
           </section>
 
-          <Separator />
+          {!embedded ? <Separator /> : null}
+          </div>
 
-          {/* ── Advanced ───────────────────────────────────────────────────── */}
+          <div hidden={!showSection("advanced")}>
           <section className="space-y-5">
             <div>
               <h2 className="text-sm font-semibold">Advanced</h2>
@@ -840,9 +879,10 @@ export function SettingsForm({
             </div>
           </section>
 
-          <Separator />
+          {!embedded ? <Separator /> : null}
+          </div>
 
-          {/* ── Appearance ─────────────────────────────────────────────────── */}
+          <div hidden={!showSection("appearance")}>
           <section className="space-y-5">
             <div>
               <h2 className="text-sm font-semibold">Appearance</h2>
@@ -940,10 +980,12 @@ export function SettingsForm({
             </div>
           </section>
 
-          <Separator />
+          {!embedded ? <Separator /> : null}
+          </div>
 
-          {/* ── Data & Backup ──────────────────────────────────────────────── */}
-          <div className="flex items-center justify-between gap-4 pt-1">
+          <div hidden={!showSection("advanced")}>
+            {/* Data & Backup */}
+            <div className="flex items-center justify-between gap-4 pt-1">
             <div>
               <p className="text-sm font-medium">Backup all data</p>
               <p className="text-xs text-muted-foreground">
@@ -968,7 +1010,7 @@ export function SettingsForm({
 
           <Separator />
 
-          {/* ── Reset ──────────────────────────────────────────────────────── */}
+          {/* Reset */}
           <div className="flex items-center justify-between gap-4 pt-1">
             <div>
               <p className="text-sm font-medium">Reset settings</p>
@@ -988,6 +1030,7 @@ export function SettingsForm({
               <RotateCcw className="size-3.5" />
               Reset all to defaults
             </Button>
+          </div>
           </div>
         </div>
       </div>

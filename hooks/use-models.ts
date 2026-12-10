@@ -27,13 +27,16 @@ async function fetchModels(url: string): Promise<SerializedModel[]> {
   return body.data.models;
 }
 
-export function useModels(initialModels?: SerializedModel[]) {
+export function useModels(
+  initialModels?: SerializedModel[],
+  enabled = true
+) {
   const { data, error, isLoading, isValidating, mutate } = useSWR<SerializedModel[]>(
-    MODELS_KEY,
+    enabled ? MODELS_KEY : null,
     fetchModels,
     {
       fallbackData: initialModels,
-      refreshInterval: MODELS_POLL_INTERVAL_MS,
+      refreshInterval: enabled ? MODELS_POLL_INTERVAL_MS : 0,
       revalidateOnFocus: false,
       dedupingInterval: 5_000,
       shouldRetryOnError: false,

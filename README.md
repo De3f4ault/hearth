@@ -175,12 +175,16 @@ The app launches in fullscreen, respects safe areas, and caches static shell ass
 ## Running with Docker
 
 ```bash
-# HTTP on LAN (requires HEARTH_PASSWORD & HEARTH_SESSION_SECRET in .env)
+# Local HTTP (requires HEARTH_PASSWORD & HEARTH_SESSION_SECRET in .env)
 docker compose up --build -d
 
 # HTTPS via Caddy overlay (https://hearth.local)
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build -d
 ```
-
+- Hearth UI: [http://localhost:3000](http://localhost:3000)
+- The default Compose port is bound to localhost and is not exposed to other devices on the LAN.
 - Ollama is bound strictly to `127.0.0.1:11434` on the host so raw Ollama is never exposed to your LAN.
+- Hearth reaches Ollama over the Compose network at `http://ollama:11434` (`OLLAMA_BASE_URL`).
+- SQLite data persists in the `hearth_data` volume (`/app/data/hearth.db`).
+- Downloaded Ollama models persist in the `ollama_data` volume (`/root/.ollama`).
 - In Docker, `HEARTH_SESSION_SECRET` is not auto-generated inside the container—generate one with `openssl rand -hex 32` and add it to your `.env` before starting Compose.

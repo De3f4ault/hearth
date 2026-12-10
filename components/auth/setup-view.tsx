@@ -281,8 +281,13 @@ export function SetupView({
             </li>
             <li>
               Restart Hearth with LAN binding (local) or Docker TLS overlay:
+              <p className="mt-1.5 text-xs font-medium text-destructive">
+                WARNING: LAN mode binds to 0.0.0.0 and trusts forwarded headers
+                from direct connections. Use Docker+Caddy unless this is a fully
+                trusted LAN.
+              </p>
               <pre className="mt-1.5 overflow-x-auto rounded-lg border border-border bg-muted/50 p-2.5 font-mono text-[11px] text-foreground">
-                {`# Local LAN dev / prod\npnpm dev:lan\n\n# Docker with local HTTPS (Caddy)\ndocker compose -f docker-compose.yml -f docker-compose.tls.yml up -d`}
+                {`# Direct LAN dev / prod\npnpm dev:lan\n\n# Docker with local HTTPS (Caddy)\ndocker compose -f docker-compose.yml -f docker-compose.tls.yml up -d`}
               </pre>
             </li>
           </ol>

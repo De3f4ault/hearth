@@ -3,18 +3,9 @@ import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/login-form";
 import { getSessionSecret, isAuthEnabled, isLoopbackHost } from "@/lib/auth/jwt";
 import { checkRequestSession } from "@/lib/auth/server";
+import { sanitizeNextPath } from "@/lib/auth/next-path";
 
 export const dynamic = "force-dynamic";
-
-function sanitizeNextPath(raw: string | undefined): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
-    return "/chat";
-  }
-  if (raw === "/login") {
-    return "/chat";
-  }
-  return raw;
-}
 
 export default async function LoginPage({
   searchParams,

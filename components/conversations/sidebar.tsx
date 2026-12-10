@@ -1,11 +1,10 @@
 "use client";
 
 import { useDeferredValue, useEffect, useState } from "react";
-import { Boxes, Flame, PanelLeftClose, Search, Settings } from "lucide-react";
+import { Flame, PanelLeft, Search, Settings } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { NavLink } from "@/components/layout/nav-link";
 import { APP_NAME } from "@/config/constants";
 import { useConversations } from "@/hooks/use-conversations";
 import type { SearchConversationHit } from "@/lib/db/search";
@@ -14,11 +13,13 @@ import type { SerializedConversation } from "@/types/chat";
 import { ConversationItem } from "./conversation-item";
 import { ConversationSearch } from "./conversation-search";
 import { NewConversationButton } from "./new-conversation-button";
+import type { SettingsSectionId } from "@/components/settings/settings-form";
 
 interface SidebarProps {
   initialConversations: SerializedConversation[];
   onNavigate?: () => void;
   onCollapse?: () => void;
+  onOpenSettings?: (section: SettingsSectionId) => void;
 }
 
 type TimeBucket = "Today" | "Yesterday" | "Last 7 Days" | "Earlier";
@@ -56,6 +57,7 @@ export function Sidebar({
   initialConversations,
   onNavigate,
   onCollapse,
+  onOpenSettings,
 }: SidebarProps) {
   const pathname = usePathname();
   const { conversations, error } = useConversations(initialConversations);
@@ -129,10 +131,10 @@ export function Sidebar({
     : conversations;
 
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:w-[268px] md:pb-0">
-      <div className="flex h-13 items-center justify-between px-3.5">
+    <aside className="flex h-full w-full shrink-0 flex-col border-r border-sidebar-border/60 bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:w-[268px] md:pb-0">
+      <div className="flex h-13 items-center justify-between px-3.5 md:h-14 md:px-4">
         <div className="flex items-center gap-2">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <div className="flex size-8 items-center justify-center rounded-lg border border-sidebar-border/70 bg-sidebar-accent text-sidebar-primary shadow-xs">
             <Flame className="size-4" />
           </div>
           <span className="text-sm font-semibold tracking-tight">{APP_NAME}</span>
@@ -165,23 +167,23 @@ export function Sidebar({
               aria-label="Close sidebar"
               title="Close sidebar"
             >
-              <PanelLeftClose className="size-4" />
+              <PanelLeft className="size-4" />
             </Button>
           ) : null}
         </div>
       </div>
 
-      <div className="px-3 pb-2.5">
+      <div className="px-3.5 pb-3">
         <NewConversationButton onClick={onNavigate} />
       </div>
 
       {searchOpen ? (
-        <div className="px-3 pb-2">
+        <div className="px-3.5 pb-2">
           <ConversationSearch value={searchQuery} onChange={setSearchQuery} />
         </div>
       ) : null}
 
-      <ScrollArea className="min-h-0 flex-1 px-2.5 py-1.5">
+      <ScrollArea className="min-h-0 flex-1 px-2.5 py-2">
         {error ? (
           <p className="px-2.5 py-2 text-xs text-destructive">
             Failed to load history: {error}
@@ -241,11 +243,11 @@ export function Sidebar({
               );
               if (items.length === 0) return null;
               return (
-                <div key={bucket} className="space-y-1">
-                  <p className="px-3 text-[11px] font-medium text-muted-foreground/80">
+                <div key={bucket} className="space-y-1.5">
+                  <p className="px-3 pt-1 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/70 uppercase">
                     {bucket}
                   </p>
-                  <div className="flex flex-col space-y-1.5">
+                  <div className="flex flex-col space-y-0.5">
                     {items.map((conversation) => (
                       <ConversationItem
                         key={conversation.id}
@@ -267,21 +269,21 @@ export function Sidebar({
         )}
       </ScrollArea>
 
-      <nav className="flex shrink-0 flex-col gap-0.5 p-2.5">
-        <NavLink
-          href="/models"
-          icon={<Boxes className="size-4 shrink-0" />}
-          onClick={onNavigate}
+      <nav className="flex shrink-0 justify-end border-t border-sidebar-border/60 px-3 py-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => {
+            onOpenSettings?.("general");
+            onNavigate?.();
+          }}
+          className="size-8 text-muted-foreground hover:text-foreground"
+          aria-label="Settings"
+          title="Settings"
         >
-          Models
-        </NavLink>
-        <NavLink
-          href="/settings"
-          icon={<Settings className="size-4 shrink-0" />}
-          onClick={onNavigate}
-        >
-          Settings
-        </NavLink>
+          <Settings className="size-4 shrink-0" />
+        </Button>
       </nav>
     </aside>
   );

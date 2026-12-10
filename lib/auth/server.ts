@@ -15,7 +15,7 @@ import {
   verifySessionToken,
   type SessionPayload,
 } from "@/lib/auth/jwt";
-import { getSetting, setSetting } from "@/lib/db/settings";
+import { prisma } from "@/lib/db/prisma";
 
 const MAX_FAILED_ATTEMPTS = 3;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -128,7 +128,18 @@ export function verifyPassword(candidate: string): boolean {
 }
 
 export async function getCurrentSessionVersion(): Promise<number> {
-  const version = await getSetting("sessionVersion");
+  const row = await prisma.setting.findUnique({
+    where: { key: "sessionVersion" },
+  });
+  if (!row) return 0;
+
+  let version: unknown;
+  try {
+    version = JSON.parse(row.value);
+  } catch {
+    return 0;
+  }
+
   return typeof version === "number" && Number.isInteger(version) && version >= 0
     ? version
     : 0;
@@ -137,7 +148,11 @@ export async function getCurrentSessionVersion(): Promise<number> {
 export async function bumpSessionVersion(): Promise<number> {
   const current = await getCurrentSessionVersion();
   const next = current + 1;
-  await setSetting("sessionVersion", next);
+  await prisma.setting.upsert({
+    where: { key: "sessionVersion" },
+    create: { key: "sessionVersion", value: JSON.stringify(next) },
+    update: { value: JSON.stringify(next) },
+  });
   return next;
 }
 

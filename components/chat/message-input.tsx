@@ -6,14 +6,14 @@ import {
   ArrowUp,
   Brain,
   FileText,
-  Paperclip,
+  Plus,
   RefreshCw,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import {
-  useEffect,
   useLayoutEffect,
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -37,7 +37,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import type { PreviewAttachment } from "@/lib/chat/attached-files";
 import { clearDraft, getDraft, setDraft } from "@/lib/chat/qol-storage";
 import { cn } from "@/lib/utils";
 import type { ApiResponse } from "@/types/api";
@@ -185,6 +185,14 @@ function formatAttachedFileBlock(file: AttachedTextFile): string {
   return `[File: ${file.filename}]\n${fence}${lang}\n${file.content.trimEnd()}\n${fence}`;
 }
 
+function formatMarkdownQuote(text: string): string {
+  return text
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
+}
+
 function formatBytesLabel(chars: number): string {
   const kb = chars / 1024;
   return kb >= 1 ? `${kb.toFixed(1)} KB` : `${chars} B`;
@@ -195,6 +203,10 @@ interface MessageInputProps {
   initialDraftText?: string | null;
   input: string;
   onInputChange: (value: string) => void;
+  focusRequest?: number;
+  quotedTexts: string[];
+  onRemoveQuote: (index: number) => void;
+  onClearQuotes: () => void;
   onSubmit: (composedText?: string, files?: FileUIPart[]) => void;
   onStop: () => void;
   status: ChatStatus;
@@ -215,7 +227,7 @@ interface MessageInputProps {
   isRecoveringStream?: boolean;
   isEditingPrompt?: boolean;
   onCancelEdit?: () => void;
-  onOpenFilePreview?: (file: ParsedAttachedFile) => void;
+  onOpenFilePreview?: (file: PreviewAttachment) => void;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -224,6 +236,10 @@ export function MessageInput({
   initialDraftText,
   input,
   onInputChange,
+  focusRequest = 0,
+  quotedTexts,
+  onRemoveQuote,
+  onClearQuotes,
   onSubmit,
   onStop,
   status,
@@ -410,12 +426,21 @@ export function MessageInput({
     };
   }, [conversationId, isEditingPrompt, onInputChange]);
 
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }, [focusRequest, textareaRef]);
+
   const isGenerating =
     status === "submitted" || status === "streaming" || isRecoveringStream;
   const hasModel = selectedModel.trim().length > 0;
   const hasUnsupportedImages = attachedImages.length > 0 && !supportsVision;
   const hasContent =
     input.trim().length > 0 ||
+    quotedTexts.length > 0 ||
     pastedChunks.length > 0 ||
     attachedImages.length > 0 ||
     attachedFiles.length > 0;
@@ -429,10 +454,11 @@ export function MessageInput({
   const isOllamaProvider = (selectedProvider ?? "ollama") === "ollama";
   const draftCharCount =
     input.trim().length +
+    quotedTexts.reduce((sum, quote) => sum + quote.length + 4, 0) +
     attachedFiles.reduce((sum, f) => sum + f.content.length + 24, 0) +
     pastedChunks.reduce((sum, c) => sum + c.content.length + 24, 0);
   const estimatedTokens = Math.ceil(draftCharCount / 4);
-  const ctxSignature = `${selectedModel}|${attachedFiles.length}|${pastedChunks.length}`;
+  const ctxSignature = `${selectedModel}|${attachedFiles.length}|${pastedChunks.length}|${quotedTexts.length}`;
   const showOllamaContextBanner =
     isOllamaProvider &&
     hasModel &&
@@ -529,7 +555,8 @@ export function MessageInput({
         const fence = c.content.includes("```") ? "````" : "```";
         return `[Pasted: ${c.previewTitle}]\n${fence}text\n${c.content.trimEnd()}\n${fence}`;
       });
-    const sections = [...fileBlocks, ...pastedBlocks];
+    const quoteBlocks = quotedTexts.map(formatMarkdownQuote);
+    const sections = [...fileBlocks, ...pastedBlocks, ...quoteBlocks];
 
     let composed: string | undefined;
     if (sections.length > 0) {
@@ -551,6 +578,7 @@ export function MessageInput({
     setAttachedFiles([]);
     setPastedChunks([]);
     setAttachedImages([]);
+    onClearQuotes();
     setDismissedCtxSignature(null);
     onSubmit(composed, imageParts);
   }
@@ -681,49 +709,16 @@ export function MessageInput({
             </div>
           ) : null}
 
-          {attachedImages.length > 0 ? (
-            <div className="flex flex-row-reverse flex-wrap justify-start gap-2 px-1">
-              {attachedImages.map((img) => (
-                <div
-                  key={img.id}
-                  className="animate-in fade-in-0 zoom-in-95 duration-150 group relative inline-flex items-center gap-2 rounded-xl border border-border/60 bg-card p-1.5 pr-2 text-xs shadow-xs"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={img.url}
-                    alt={img.filename}
-                    className="size-11 rounded-lg object-cover"
-                  />
-                  <span className="max-w-32 truncate font-medium">
-                    {img.filename}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAttachedImages((prev) =>
-                        prev.filter((item) => item.id !== img.id)
-                      )
-                    }
-                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    aria-label={`Remove ${img.filename}`}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
           <form
             onSubmit={handleFormSubmit}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             className={cn(
-              "rounded-2xl border bg-card px-3.5 py-2.5 shadow-sm focus-within:border-border focus-within:ring-2 focus-within:ring-ring/30",
+              "rounded-2xl border bg-background px-2.5 py-2 shadow-md transition-colors focus-within:border-ring/50",
               isDragging
                 ? "border-sky-500/60 ring-2 ring-sky-500/30"
-                : "border-border"
+                : "border-border/80"
             )}
           >
             <input
@@ -733,6 +728,40 @@ export function MessageInput({
               className="hidden"
               onChange={handleAttachmentInputChange}
             />
+
+            {attachedImages.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-2 px-0.5">
+                {attachedImages.map((img) => (
+                  <div
+                    key={img.id}
+                    className="animate-in fade-in-0 zoom-in-95 duration-150 group/image relative flex w-20 shrink-0 flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 p-1.5"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={img.url}
+                      alt={img.filename}
+                      className="size-16 rounded-lg object-cover"
+                    />
+                    <span className="w-full truncate px-0.5 text-[10px] font-medium">
+                      {img.filename}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachedImages((prev) =>
+                          prev.filter((item) => item.id !== img.id)
+                        )
+                      }
+                      className="absolute top-2 right-2 rounded-full bg-background/85 p-1 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-foreground group-hover/image:opacity-100 focus:opacity-100"
+                      aria-label={`Remove ${img.filename}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
             {isEditingPrompt ? (
               <div className="mb-1.5 flex items-center justify-between rounded-lg bg-muted/60 px-2.5 py-1 text-[11px] text-muted-foreground">
                 <span>Editing prompt — submitting creates a new branch</span>
@@ -758,11 +787,11 @@ export function MessageInput({
             ) : null}
 
             {attachedFiles.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2">
+              <div className="mb-2 flex flex-wrap gap-2 px-0.5">
                 {attachedFiles.map((file) => (
                   <div
                     key={file.id}
-                    className="animate-in fade-in-0 zoom-in-95 duration-150 group inline-flex items-center gap-2 rounded-xl border border-border/70 bg-muted/50 px-2.5 py-1.5 text-xs"
+                    className="animate-in fade-in-0 zoom-in-95 duration-150 group inline-flex min-h-14 max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-2.5 py-2 text-xs"
                   >
                     <button
                       type="button"
@@ -782,7 +811,7 @@ export function MessageInput({
                     >
                       <FileText className="size-3.5 shrink-0 text-emerald-500" />
                       <div className="min-w-0">
-                        <p className="max-w-36 truncate font-medium leading-tight">
+                        <p className="max-w-40 truncate font-medium leading-tight">
                           {file.filename}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
@@ -809,7 +838,7 @@ export function MessageInput({
             ) : null}
 
             {pastedChunks.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2">
+              <div className="mb-2 flex flex-wrap gap-2 px-0.5">
                 {pastedChunks.map((chunk) => (
                   <div
                     key={chunk.id}
@@ -848,109 +877,127 @@ export function MessageInput({
               </div>
             ) : null}
 
-            <Textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => {
-                isTypingRecentlyRef.current = true;
-                if (typingCooldownRef.current) {
-                  clearTimeout(typingCooldownRef.current);
-                }
-                typingCooldownRef.current = setTimeout(() => {
-                  isTypingRecentlyRef.current = false;
-                }, 1500);
-                autoResizeTextarea(e.target);
-                onInputChange(e.target.value);
-              }}
-              onPaste={handlePaste}
-              onKeyDown={handleKeyDown}
-              placeholder={
-                hasModel
-                  ? `Message ${selectedModel}…`
-                  : "Select or pull a model to begin…"
-              }
-              rows={2}
-              className="min-h-12 max-h-48 resize-none overflow-y-hidden border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0"
-            />
-
-            <div className="mt-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ModelSelector
-                  value={selectedModel}
-                  onChange={onModelChange}
-                  models={availableModels}
-                  disabled={isGenerating}
-                />
-
-                {supportsThinking ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={isGenerating}
-                    aria-pressed={thinkEnabled}
-                    onClick={() => onThinkChange(!thinkEnabled)}
-                    className={cn(
-                      "h-8 gap-1.5 rounded-full border px-3 text-xs font-normal transition-colors",
-                      thinkEnabled
-                        ? "border-sky-500/50 bg-sky-500/15 text-sky-500 hover:bg-sky-500/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-400"
-                        : "border-border/60 bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                  >
-                    <Brain className="size-3.5 shrink-0" />
-                    <span>Think</span>
-                  </Button>
-                ) : null}
+            {quotedTexts.length > 0 ? (
+              <div className="mb-2 space-y-2 px-1 pt-1">
+                {quotedTexts.map((quote, index) => (
+                  <div key={`${index}-${quote.length}`} className="flex gap-2">
+                    <blockquote className="min-w-0 flex-1 border-l-2 border-muted-foreground/35 py-0.5 pl-3 text-xs leading-relaxed text-muted-foreground">
+                      <p className="line-clamp-4 whitespace-pre-wrap break-words">
+                        {quote}
+                      </p>
+                    </blockquote>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveQuote(index)}
+                      className="mt-0.5 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      aria-label={`Remove quoted text ${index + 1}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
               </div>
+            ) : null}
 
-              <div className="flex items-center gap-2">
-                {!hasModel ? (
-                  <span className="text-[11px] text-muted-foreground">
-                    No model selected
-                  </span>
-                ) : null}
+            <div className="flex items-end gap-1">
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={isGenerating}
+                        onClick={() => attachmentInputRef.current?.click()}
+                        aria-label="Attach file or image"
+                        className="mb-0.5 size-7 shrink-0 rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                      >
+                        <Plus className="size-3.5 shrink-0" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="top">
+                    {supportsVision
+                      ? "Upload docs or images (Max 512 KB text)"
+                      : "Upload text or code files (Max 512 KB)"}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
 
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={isGenerating}
-                          onClick={() => attachmentInputRef.current?.click()}
-                          aria-label="Attach file or image"
-                          className="size-8 rounded-full bg-transparent text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                        >
-                          <Paperclip className="size-4 shrink-0" />
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="top">
-                      {supportsVision
-                        ? "Upload docs or images (Max 512 KB text)"
-                        : "Upload text or code files (Max 512 KB)"}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+              <Textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => {
+                  isTypingRecentlyRef.current = true;
+                  if (typingCooldownRef.current) {
+                    clearTimeout(typingCooldownRef.current);
+                  }
+                  typingCooldownRef.current = setTimeout(() => {
+                    isTypingRecentlyRef.current = false;
+                  }, 1500);
+                  autoResizeTextarea(e.target);
+                  onInputChange(e.target.value);
+                }}
+                onPaste={handlePaste}
+                onKeyDown={handleKeyDown}
+                placeholder={
+                  hasModel
+                    ? `Message ${selectedModel}…`
+                    : "Select or pull a model to begin…"
+                }
+                rows={1}
+                style={{ backgroundColor: "transparent" }}
+                className="min-h-9 max-h-48 min-w-0 flex-1 resize-none overflow-y-hidden border-0 bg-transparent px-1.5 py-2 text-sm leading-5 shadow-none focus-visible:ring-0"
+              />
 
+              <div className="mb-0.5 flex shrink-0 items-center">
                 {isGenerating ? (
                   <StopButton onStop={onStop} />
                 ) : (
                   <Button
                     type="submit"
-                    size="icon"
+                    size="icon-sm"
+                    variant={canSend ? "default" : "secondary"}
                     disabled={!canSend}
                     aria-label="Send message"
-                    className="size-8 rounded-full"
+                    className="size-7 rounded-full transition-colors enabled:active:scale-95"
                   >
-                    <ArrowUp className="size-4" />
+                    <ArrowUp className="size-3.5" />
                   </Button>
                 )}
               </div>
             </div>
           </form>
+
+          <div className="flex min-h-8 items-center justify-between gap-1.5 px-1">
+            <ModelSelector
+              value={selectedModel}
+              onChange={onModelChange}
+              models={availableModels}
+              disabled={isGenerating}
+            />
+
+            {supportsThinking ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isGenerating}
+                aria-pressed={thinkEnabled}
+                onClick={() => onThinkChange(!thinkEnabled)}
+                className={cn(
+                  "h-7 gap-1 rounded-md border border-transparent px-2 text-[11px] font-normal transition-colors",
+                  thinkEnabled
+                    ? "bg-sky-500/10 text-sky-500 hover:bg-sky-500/15 dark:text-sky-400"
+                    : "bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                )}
+              >
+                <Brain className="size-3 shrink-0" />
+                <span>Think</span>
+              </Button>
+            ) : null}
+          </div>
 
           {showOllamaContextBanner ? (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">

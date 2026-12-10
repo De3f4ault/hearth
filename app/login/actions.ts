@@ -16,16 +16,10 @@ import {
   resetLoginRateLimit,
   verifyPassword,
 } from "@/lib/auth/server";
+import { sanitizeNextPath } from "@/lib/auth/next-path";
 
 export interface LoginActionState {
   error: string | null;
-}
-
-function sanitizeNextPath(raw: FormDataEntryValue | null): string {
-  if (typeof raw !== "string" || !raw.startsWith("/") || raw.startsWith("//")) {
-    return "/chat";
-  }
-  return raw === "/login" ? "/chat" : raw;
 }
 
 export async function loginAction(

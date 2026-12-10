@@ -46,6 +46,7 @@ interface ModelsViewProps {
   initialModels: SerializedModel[];
   initialDefaultModel: string | null;
   providerStatuses?: ProviderStatusItem[];
+  embedded?: boolean;
 }
 
 /**
@@ -56,7 +57,8 @@ interface ModelsViewProps {
 export function ModelsView({
   initialModels,
   initialDefaultModel,
-  providerStatuses = [],
+  providerStatuses,
+  embedded = false,
 }: ModelsViewProps) {
   const [pullOpen, setPullOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -64,7 +66,7 @@ export function ModelsView({
   const [refreshingOpenRouter, setRefreshingOpenRouter] = useState(false);
   const { models, error, isValidating, refreshModels } =
     useModels(initialModels);
-  const { usage, refreshUsage } = useProviderUsage();
+  const { providers, usage, refreshUsage } = useProviderUsage();
   const { settings, updateSettings } = useSettings();
 
   async function handleRefreshOpenRouterUsage() {
@@ -101,7 +103,9 @@ export function ModelsView({
     });
   }, [models, query, scope]);
 
-  const cloudProviders = providerStatuses.filter((p) => !p.isLocal);
+  const cloudProviders = (providerStatuses ?? providers).filter(
+    (provider) => !provider.isLocal
+  );
 
   /** Optimistically update defaultModel in the SWR cache, then PATCH. */
   async function handleSetDefault(name: string) {
@@ -121,8 +125,18 @@ export function ModelsView({
   const showOfflineBanner = !!error && models.length > 0;
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-4xl px-6 py-6">
+    <div
+      className={
+        embedded
+          ? "min-h-full"
+          : "flex h-full flex-col overflow-y-auto"
+      }
+    >
+      <div
+        className={`mx-auto w-full max-w-4xl ${
+          embedded ? "px-0 py-0" : "px-6 py-6"
+        }`}
+      >
         {/* Header */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>

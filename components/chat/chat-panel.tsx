@@ -20,7 +20,7 @@ import { useOllamaHealth } from "@/hooks/use-ollama-health";
 import { useSettings } from "@/hooks/use-settings";
 import { extractMessageParts } from "@/lib/ai/stream";
 import { toUiMessagesAndMeta } from "@/lib/chat/hydrate";
-import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import type { PreviewAttachment } from "@/lib/chat/attached-files";
 import {
   clearBranchPosition,
   clearDraft,
@@ -85,6 +85,8 @@ export function ChatPanel({
   const activeConvIdRef = useRef<string | undefined>(conversation?.id);
 
   const [input, setInput] = useState("");
+  const [inputFocusRequest, setInputFocusRequest] = useState(0);
+  const [quotedTexts, setQuotedTexts] = useState<string[]>([]);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [editingTarget, setEditingTarget] = useState<EditingTarget | null>(
     null
@@ -391,6 +393,13 @@ export function ChatPanel({
     }
   }
 
+  function handleQuoteSelection(text: string) {
+    const quote = text.trim();
+    if (!quote) return;
+    setQuotedTexts((current) => [...current, quote]);
+    setInputFocusRequest((request) => request + 1);
+  }
+
   const handleRetryOrRegenerate = useCallback(
     async (messageId?: string, modelOverride?: string) => {
       const targetModel = modelOverride ?? selectedModelRef.current;
@@ -521,7 +530,6 @@ export function ChatPanel({
 
   const effectiveStatus = isRecoveringStream ? "streaming" : status;
   const effectiveNumCtx = convNumCtx ?? settings.defaultNumCtx;
-
   // Restore saved branch position on conversation load if it differs from DB activeLeafId.
   const restoredBranchConvRef = useRef<string | null>(null);
   useEffect(() => {
@@ -602,7 +610,7 @@ export function ChatPanel({
       ].slice(0, 3),
     [recentModels, selectedModel, availableModels]
   );
-  const [previewFile, setPreviewFile] = useState<ParsedAttachedFile | null>(
+  const [previewFile, setPreviewFile] = useState<PreviewAttachment | null>(
     null
   );
 
@@ -610,7 +618,7 @@ export function ChatPanel({
     setPreviewFile(null);
   }, [conversation?.id]);
 
-  const handleOpenFilePreview = useCallback((file: ParsedAttachedFile) => {
+  const handleOpenFilePreview = useCallback((file: PreviewAttachment) => {
     setPreviewFile(file);
   }, []);
 
@@ -799,18 +807,6 @@ export function ChatPanel({
     });
   }, []);
 
-  const handleQuoteText = useCallback(
-    (quotedMarkdown: string) => {
-      setInput((prev) => {
-        if (!prev.trim()) return quotedMarkdown;
-        const separator = prev.endsWith("\n") ? "\n" : "\n\n";
-        return `${prev}${separator}${quotedMarkdown}`;
-      });
-      focusComposer();
-    },
-    [focusComposer]
-  );
-
   const handleSelectSuggestion = useCallback(
     (prompt: string) => {
       setInput(prompt);
@@ -848,7 +844,7 @@ export function ChatPanel({
           suggestions={settings.showSuggestions ? suggestState.suggestions : []}
           onSelectPrompt={handleSelectPrompt}
           onSelectSuggestion={handleSelectSuggestion}
-          onQuoteText={handleQuoteText}
+          onQuoteSelection={handleQuoteSelection}
           onRetry={handleRetryOrRegenerate}
           onRegenerate={handleRetryOrRegenerate}
           regenerateModels={regenerateModels}
@@ -865,6 +861,14 @@ export function ChatPanel({
           input={input}
           onInputChange={setInput}
           textareaRef={composerTextareaRef}
+          focusRequest={inputFocusRequest}
+          quotedTexts={quotedTexts}
+          onRemoveQuote={(index) =>
+            setQuotedTexts((current) =>
+              current.filter((_, quoteIndex) => quoteIndex !== index)
+            )
+          }
+          onClearQuotes={() => setQuotedTexts([])}
           onSubmit={(composedText, files) => void handleSubmit(composedText, files)}
           onStop={() => void stopStream(entryKeyRef.current, "Cancelled by user")}
           status={effectiveStatus}

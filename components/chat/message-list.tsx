@@ -8,7 +8,8 @@ import {
   ChevronDown,
   CornerDownRight,
   Flame,
-  Quote,
+  Copy,
+  Quote as QuoteIcon,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
@@ -24,7 +25,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { APP_NAME } from "@/config/constants";
-import type { ParsedAttachedFile } from "@/lib/chat/attached-files";
+import type { PreviewAttachment } from "@/lib/chat/attached-files";
 import {
   clearScrollPosition,
   getScrollPosition,
@@ -58,7 +59,7 @@ interface MessageListProps {
   suggestions?: string[];
   onSelectPrompt: (prompt: string) => void;
   onSelectSuggestion?: (prompt: string) => void;
-  onQuoteText?: (quotedMarkdown: string) => void;
+  onQuoteSelection: (text: string) => void;
   onRetry?: (messageId?: string) => void;
   onRegenerate?: (messageId: string, modelOverride?: string) => void;
   regenerateModels?: string[];
@@ -66,13 +67,7 @@ interface MessageListProps {
   onSwitchBranch?: (targetMessageId: string) => void;
   onContinue?: (messageId: string) => void;
   onFork?: (messageId: string) => void;
-  onOpenFilePreview?: (file: ParsedAttachedFile) => void;
-}
-
-function getMessageIdFromNode(node: Node | null): string | null {
-  if (!node) return null;
-  const el = node instanceof Element ? node : node.parentElement;
-  return el?.closest("[data-message-id]")?.getAttribute("data-message-id") ?? null;
+  onOpenFilePreview?: (file: PreviewAttachment) => void;
 }
 
 export const MessageList = memo(function MessageList({
@@ -90,7 +85,7 @@ export const MessageList = memo(function MessageList({
   suggestions = [],
   onSelectPrompt,
   onSelectSuggestion,
-  onQuoteText,
+  onQuoteSelection,
   onRetry,
   onRegenerate,
   regenerateModels,
@@ -125,7 +120,7 @@ export const MessageList = memo(function MessageList({
     });
     return () => cancelAnimationFrame(rafId);
   }, [showAllMessages]);
-  const [quoteSelection, setQuoteSelection] = useState<{
+  const [selectionAction, setSelectionAction] = useState<{
     text: string;
     top: number;
     left: number;
@@ -145,6 +140,78 @@ export const MessageList = memo(function MessageList({
     }
   }, []);
 
+  function updateSelectionAction() {
+    const container = scrollContainerRef.current;
+    const selection = window.getSelection();
+    const text = selection?.toString().trim();
+    if (!container || !selection || !text || selection.rangeCount === 0) {
+      setSelectionAction(null);
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    const anchor =
+      range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+        ? range.commonAncestorContainer
+        : range.commonAncestorContainer.parentElement;
+    if (range.collapsed || !anchor || !container.contains(anchor)) {
+      setSelectionAction(null);
+      return;
+    }
+
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setSelectionAction(null);
+      return;
+    }
+
+    const center = rect.left + rect.width / 2;
+    const top = rect.top >= 56 ? rect.top - 48 : rect.bottom + 8;
+    setSelectionAction({
+      text,
+      top: Math.max(8, top),
+      left: Math.max(120, Math.min(window.innerWidth - 120, center)),
+    });
+  }
+
+  function clearSelectionAction() {
+    setSelectionAction(null);
+    window.getSelection()?.removeAllRanges();
+  }
+
+  function handleQuoteSelection() {
+    if (!selectionAction) return;
+    onQuoteSelection(selectionAction.text);
+    clearSelectionAction();
+  }
+
+  function handleCopySelection() {
+    if (!selectionAction) return;
+    void navigator.clipboard.writeText(selectionAction.text).catch(() => {});
+    clearSelectionAction();
+  }
+
+  useEffect(() => {
+    if (!selectionAction) return;
+    const selectedText = selectionAction.text;
+
+    function handleQuoteShortcut(event: KeyboardEvent) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        (event.key === "." || event.code === "Period")
+      ) {
+        event.preventDefault();
+        onQuoteSelection(selectedText);
+        setSelectionAction(null);
+        window.getSelection()?.removeAllRanges();
+      }
+    }
+
+    window.addEventListener("keydown", handleQuoteShortcut);
+    return () => window.removeEventListener("keydown", handleQuoteShortcut);
+  }, [selectionAction, onQuoteSelection]);
+
   function handleScroll() {
     const el = scrollContainerRef.current;
     if (!el) return;
@@ -160,7 +227,7 @@ export const MessageList = memo(function MessageList({
     }
 
     setShowScrollToBottom(!stickToBottomRef.current && distanceFromBottom > 120);
-    setQuoteSelection(null);
+    setSelectionAction(null);
 
     if (conversationId) {
       clearPendingScrollSave();
@@ -268,81 +335,6 @@ export const MessageList = memo(function MessageList({
       }
     }
   }, [status, conversationId, clearPendingScrollSave]);
-
-  const updateQuoteFromSelection = useCallback(() => {
-    if (!onQuoteText) {
-      setQuoteSelection(null);
-      return;
-    }
-    requestAnimationFrame(() => {
-      const sel = window.getSelection();
-      const wrapper = wrapperRef.current;
-      if (!sel || sel.isCollapsed || !wrapper || sel.rangeCount === 0) {
-        setQuoteSelection(null);
-        return;
-      }
-
-      const selectedText = sel.toString().trim();
-      if (!selectedText) {
-        setQuoteSelection(null);
-        return;
-      }
-
-      const range = sel.getRangeAt(0);
-      const startMsgId = getMessageIdFromNode(range.startContainer);
-      const endMsgId = getMessageIdFromNode(range.endContainer);
-      if (!startMsgId || !endMsgId || startMsgId !== endMsgId) {
-        setQuoteSelection(null);
-        return;
-      }
-
-      const rect = range.getBoundingClientRect();
-      const wrapperRect = wrapper.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) {
-        setQuoteSelection(null);
-        return;
-      }
-
-      const rawLeft = rect.left - wrapperRect.left + rect.width / 2;
-      const clampedLeft = Math.max(
-        56,
-        Math.min(wrapperRect.width - 56, rawLeft)
-      );
-      const aboveTop = rect.top - wrapperRect.top - 40;
-      const top =
-        aboveTop >= 8 ? aboveTop : rect.bottom - wrapperRect.top + 8;
-
-      setQuoteSelection({
-        text: selectedText,
-        top,
-        left: clampedLeft,
-      });
-    });
-  }, [onQuoteText]);
-
-  useEffect(() => {
-    function handleSelectionChange() {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-        setQuoteSelection(null);
-      }
-    }
-    document.addEventListener("selectionchange", handleSelectionChange);
-    return () => {
-      document.removeEventListener("selectionchange", handleSelectionChange);
-    };
-  }, []);
-
-  function handleQuoteClick() {
-    if (!quoteSelection || !onQuoteText) return;
-    const quoted = quoteSelection.text
-      .split(/\r?\n/)
-      .map((line) => `> ${line}`)
-      .join("\n");
-    onQuoteText(`${quoted}\n\n`);
-    window.getSelection()?.removeAllRanges();
-    setQuoteSelection(null);
-  }
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -453,8 +445,9 @@ export const MessageList = memo(function MessageList({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        onMouseUp={updateQuoteFromSelection}
-        onTouchEnd={updateQuoteFromSelection}
+        onMouseUp={updateSelectionAction}
+        onTouchEnd={updateSelectionAction}
+        onKeyUp={updateSelectionAction}
         className="flex-1 overflow-y-auto px-4 pt-6 pb-36"
       >
         <div
@@ -560,21 +553,37 @@ export const MessageList = memo(function MessageList({
         </div>
       </div>
 
-      {quoteSelection ? (
+      {selectionAction ? (
         <div
-          className="pointer-events-none absolute z-50 -translate-x-1/2"
-          style={{ top: quoteSelection.top, left: quoteSelection.left }}
+          role="toolbar"
+          aria-label="Selected text actions"
+          className="fixed z-50 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          style={{ top: selectionAction.top, left: selectionAction.left }}
         >
           <Button
             type="button"
-            size="xs"
-            variant="secondary"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleQuoteClick}
-            className="pointer-events-auto gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1 text-xs font-medium text-popover-foreground shadow-md backdrop-blur-xs hover:bg-accent"
+            variant="ghost"
+            size="sm"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={handleQuoteSelection}
+            className="h-8 gap-2 px-2.5 text-xs"
           >
-            <Quote className="size-3" />
+            <QuoteIcon className="size-3.5" />
             Quote
+            <kbd className="ml-1 rounded border border-border/70 px-1 py-0.5 text-[9px] text-muted-foreground">
+              Ctrl Shift .
+            </kbd>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={handleCopySelection}
+            className="h-8 gap-2 px-2.5 text-xs"
+          >
+            <Copy className="size-3.5" />
+            Copy
           </Button>
         </div>
       ) : null}
