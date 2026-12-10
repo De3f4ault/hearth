@@ -73,9 +73,12 @@ export async function setSetting<K extends SettingKey>(
 export async function updateSettings(
   input: PatchSettingsInput
 ): Promise<SettingsMap> {
+  const inputRecord = input as Partial<Record<SettingKey, SettingsMap[SettingKey]>>;
+
   await prisma.$transaction(async (tx) => {
     for (const key of SETTING_KEYS) {
-      const value = input[key];
+      if (!Object.prototype.hasOwnProperty.call(inputRecord, key)) continue;
+      const value = inputRecord[key];
       if (value === undefined) continue;
 
       const validated = validateSettingValue(key, value);

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { listCachedModels, syncCloudModelsToCache } from "@/lib/db/models";
 import { getOllamaBaseUrl } from "@/lib/ollama/client";
 import { translateOllamaError } from "@/lib/ollama/errors";
@@ -8,6 +9,9 @@ import { listAndSyncModels } from "@/lib/ollama/models";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const cachedOnly = req.nextUrl.searchParams.get("cached") === "true";
 
   if (cachedOnly) {
@@ -44,6 +48,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST() {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   let baseUrl: string | undefined;
   try {
     baseUrl = await getOllamaBaseUrl();

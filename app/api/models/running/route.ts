@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { getOllamaBaseUrl, ollamaFetch } from "@/lib/ollama/client";
 import {
   OllamaHttpError,
@@ -41,6 +42,9 @@ export interface RunningModelInfo {
 }
 
 export async function GET() {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   let baseUrl = "";
   try {
     baseUrl = await getOllamaBaseUrl();

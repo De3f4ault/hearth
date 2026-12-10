@@ -19,7 +19,11 @@ export const SETTINGS_SCHEMAS = {
     z.number().int().min(-1),
   ]),
   theme: z.enum(["system", "light", "dark"]),
+  fontSize: z.enum(["sm", "md", "lg"]),
   sidebarCollapsed: z.boolean(),
+  sessionVersion: z.number().int().min(0),
+  securityBannerDismissed: z.boolean(),
+  showSuggestions: z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -44,7 +48,10 @@ export const patchSettingsSchema = z
     defaultNumPredict: SETTINGS_SCHEMAS.defaultNumPredict,
     defaultKeepAlive: SETTINGS_SCHEMAS.defaultKeepAlive,
     theme: SETTINGS_SCHEMAS.theme,
+    fontSize: SETTINGS_SCHEMAS.fontSize,
     sidebarCollapsed: SETTINGS_SCHEMAS.sidebarCollapsed,
+    securityBannerDismissed: SETTINGS_SCHEMAS.securityBannerDismissed,
+    showSuggestions: SETTINGS_SCHEMAS.showSuggestions,
   })
   .partial()
   .strict();

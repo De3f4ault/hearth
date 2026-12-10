@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { getOllamaBaseUrl } from "@/lib/ollama/client";
 import { translateOllamaError } from "@/lib/ollama/errors";
 import { deleteModel, getModelDetails } from "@/lib/ollama/models";
@@ -13,6 +14,9 @@ type RouteContext = {
 };
 
 export async function GET(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { name: rawName } = await context.params;
   const parsed = modelNameSchema.safeParse(rawName);
   if (!parsed.success) {
@@ -41,6 +45,9 @@ export async function GET(_req: NextRequest, context: RouteContext) {
 }
 
 export async function DELETE(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { name: rawName } = await context.params;
   const parsed = modelNameSchema.safeParse(rawName);
   if (!parsed.success) {

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { getConversation } from "@/lib/db/conversations";
 import { listMessages } from "@/lib/db/messages";
 
@@ -10,6 +11,9 @@ type RouteContext = {
 };
 
 export async function GET(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { id } = await context.params;
 
   try {

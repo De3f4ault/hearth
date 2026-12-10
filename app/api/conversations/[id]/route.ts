@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import {
   deleteConversation,
   getConversationWithMessages,
@@ -15,6 +16,9 @@ type RouteContext = {
 };
 
 export async function GET(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { id } = await context.params;
   if (!id.trim()) {
     return apiFail(
@@ -45,6 +49,9 @@ export async function GET(_req: NextRequest, context: RouteContext) {
 }
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { id } = await context.params;
   let rawBody: unknown;
   try {
@@ -96,6 +103,9 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 }
 
 export async function DELETE(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { id } = await context.params;
   try {
     const deleted = await deleteConversation(id);

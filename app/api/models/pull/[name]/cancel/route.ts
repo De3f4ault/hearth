@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { cancelActivePull } from "@/lib/ollama/active-pulls";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +10,9 @@ type RouteContext = {
 };
 
 export async function POST(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { name } = await context.params;
   const modelName = decodeURIComponent(name).trim();
 

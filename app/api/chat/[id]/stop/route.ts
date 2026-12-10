@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { stopStreamsForConversation } from "@/lib/ai/active-streams";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,9 @@ type RouteContext = {
 };
 
 export async function POST(req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { id } = await context.params;
   if (!id.trim()) {
     return apiFail(

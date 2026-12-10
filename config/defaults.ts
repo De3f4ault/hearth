@@ -11,5 +11,9 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   defaultNumPredict: null,
   defaultKeepAlive: "5m",
   theme: "system",
+  fontSize: "md",
   sidebarCollapsed: false,
+  sessionVersion: 0,
+  securityBannerDismissed: false,
+  showSuggestions: true,
 };

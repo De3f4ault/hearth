@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { createConversation, listConversations } from "@/lib/db/conversations";
 import { getSetting } from "@/lib/db/settings";
 import { createConversationSchema } from "@/lib/validation/chat";
@@ -8,6 +9,9 @@ import { createConversationSchema } from "@/lib/validation/chat";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   try {
     const conversations = await listConversations();
     return apiOk({ conversations });
@@ -26,6 +30,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   let rawBody: unknown = {};
   const text = await req.text();
   if (text.trim().length > 0) {

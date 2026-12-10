@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import { stopAllActiveStreams } from "@/lib/ai/active-streams";
 import { getOllamaBaseUrl, ollamaFetch } from "@/lib/ollama/client";
 import {
@@ -23,6 +24,9 @@ const psSchema = z.object({
 });
 
 export async function POST() {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   let baseUrl = "";
   try {
     stopAllActiveStreams("Models unloaded");

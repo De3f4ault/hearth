@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import {
   createSubscriberSseStream,
   createSyntheticDoneSseStream,
@@ -20,10 +21,16 @@ const SSE_HEADERS = {
 } as const;
 
 export async function GET() {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   return apiOk({ activePulls: getActivePullSnapshots() });
 }
 
 export async function POST(req: NextRequest) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   let rawBody: unknown;
   try {
     rawBody = await req.json();
