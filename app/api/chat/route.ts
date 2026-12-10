@@ -9,6 +9,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { apiFail } from "@/lib/api-response";
+import { requireSession } from "@/lib/auth/server";
 import {
   getActiveStream,
   registerActiveStream,
@@ -21,6 +22,8 @@ import {
   stripReasoningFromMessages,
 } from "@/lib/ai/stream";
 import { getConversation } from "@/lib/db/conversations";
+import { analyzeTurn } from "@/lib/chapters/analyze";
+import { maybeCloseChapter } from "@/lib/chapters/close";
 import {
   createAssistantStreamingMessage,
   finalizeMessage,
@@ -53,6 +56,9 @@ export const dynamic = "force-dynamic";
 const CHUNK_FLUSH_INTERVAL_MS = 400;
 
 export async function POST(req: NextRequest) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   let rawBody: unknown;
   try {
     rawBody = await req.json();
@@ -172,6 +178,7 @@ export async function POST(req: NextRequest) {
   const continueMessageId = parsed.data.continueMessageId;
   let existingContent = "";
   let assistantMsg: Awaited<ReturnType<typeof createAssistantStreamingMessage>>;
+  let targetUserMessageId: string | null = null;
 
   if (continueMessageId) {
     const existing = await getMessage(continueMessageId);
@@ -213,6 +220,7 @@ export async function POST(req: NextRequest) {
       );
     }
     assistantMsg = prepared;
+    targetUserMessageId = prepared.parentId ?? null;
   } else {
     const inferredParentId =
       parsed.data.parentId !== undefined
@@ -227,6 +235,7 @@ export async function POST(req: NextRequest) {
       parentId: inferredParentId,
       content: extractMessageParts(lastUserMessage.parts).text,
     });
+    targetUserMessageId = userMsg.id;
 
     assistantMsg = await createAssistantStreamingMessage({
       conversationId,
@@ -467,6 +476,17 @@ export async function POST(req: NextRequest) {
           promptTokens: capturedUsage.input,
           completionTokens: capturedUsage.output,
         });
+
+        if (status === "COMPLETE") {
+          void maybeCloseChapter(conversationId).catch((err) => {
+            console.error(`[chapter] ${conversationId} check failed:`, err);
+          });
+          if (targetUserMessageId) {
+            void analyzeTurn(conversationId, targetUserMessageId).catch((err) => {
+              console.error(`[analyze] ${conversationId} turn failed:`, err);
+            });
+          }
+        }
       },
     });
 

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
-import { generateText } from "ai";
 import { apiFail, apiOk } from "@/lib/api-response";
-import { getProvider } from "@/lib/ai/registry";
+import { requireSession } from "@/lib/auth/server";
+import { runLightweightText } from "@/lib/ai/lightweight-chain";
 import {
   getConversationWithMessages,
   updateConversation,
@@ -36,49 +36,22 @@ function cleanGeneratedTitle(raw: string): string {
     .slice(0, 60);
 }
 
-async function resolveTitleModel(fallbackModelId: string) {
-  const groq = getProvider("groq");
-  if (await groq.isConfigured()) {
-    return {
-      model: await groq.getLanguageModel("openai/gpt-oss-20b"),
-      isLocal: false,
-    };
-  }
-
-  const openrouter = getProvider("openrouter");
-  if (await openrouter.isConfigured()) {
-    return {
-      model: await openrouter.getLanguageModel("openai/gpt-4o-mini"),
-      isLocal: false,
-    };
-  }
-
-  const ollama = getProvider("ollama");
-  return {
-    model: await ollama.getLanguageModel(fallbackModelId, {
-      think: false,
-      numPredict: 14,
-    }),
-    isLocal: true,
-  };
-}
-
 async function runTitleGeneration(
   conversationId: string,
   transcript: string,
   fallbackModelId: string
 ): Promise<void> {
   try {
-    const { model, isLocal } = await resolveTitleModel(fallbackModelId);
-
     // No abortSignal passed — runs to completion on Node even if client disconnects.
-    const { text } = await generateText({
-      model,
-      temperature: 0.3,
-      ...(isLocal ? {} : { maxOutputTokens: 256 }),
+    const text = await runLightweightText({
       system: TITLE_PROMPT,
       prompt: transcript,
+      temperature: 0.3,
+      maxOutputTokens: 256,
+      fallbackModelId,
+      localNumPredict: 14,
     });
+    if (!text) return;
 
     const generatedTitle = cleanGeneratedTitle(text);
     if (!generatedTitle) return;
@@ -93,6 +66,9 @@ async function runTitleGeneration(
 }
 
 export async function POST(_req: NextRequest, context: RouteContext) {
+  const authError = await requireSession();
+  if (authError) return authError;
+
   const { id } = await context.params;
   if (!id.trim()) {
     return apiFail(
