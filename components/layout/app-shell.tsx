@@ -9,6 +9,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Sidebar } from "@/components/conversations/sidebar";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { useSettings } from "@/hooks/use-settings";
+import { applyAppearanceSettings } from "@/lib/appearance";
 import type { SettingsSectionId } from "@/components/settings/settings-form";
 import type { SettingsMap } from "@/lib/validation/settings";
 import type { SerializedConversation } from "@/types/chat";
@@ -35,6 +36,10 @@ export function AppShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId>("general");
+
+  useEffect(() => {
+    applyAppearanceSettings(settings);
+  }, [settings]);
 
   function openSettings(section: SettingsSectionId) {
     setSettingsSection(section);

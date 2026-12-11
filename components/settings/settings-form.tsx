@@ -32,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import { useModels } from "@/hooks/use-models";
 import { useSettings } from "@/hooks/use-settings";
 import { DEFAULT_SETTINGS } from "@/config/defaults";
+import { applyAppearanceSettings } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 import {
   SETTINGS_SCHEMAS,
@@ -62,6 +63,47 @@ const FONT_SIZE_OPTIONS = [
   { value: "md", label: "Default" },
   { value: "lg", label: "Large" },
 ] as const;
+
+const COLOR_PALETTE_OPTIONS = [
+  {
+    value: "neutral",
+    label: "Neutral",
+    colors: ["#f5f5f5", "#262626", "#737373"],
+  },
+  {
+    value: "slate",
+    label: "Slate",
+    colors: ["#f1f5f9", "#1e293b", "#64748b"],
+  },
+  {
+    value: "warm",
+    label: "Warm",
+    colors: ["#faf7f2", "#3f342b", "#b77945"],
+  },
+] as const satisfies readonly {
+  value: SettingsMap["colorPalette"];
+  label: string;
+  colors: readonly string[];
+}[];
+
+const UI_FONT_OPTIONS = [
+  { value: "system", label: "System" },
+  { value: "inter", label: "Inter" },
+  { value: "roboto", label: "Roboto" },
+  { value: "noto-sans", label: "Noto Sans" },
+] as const satisfies readonly {
+  value: SettingsMap["uiFont"];
+  label: string;
+}[];
+
+const CODE_FONT_OPTIONS = [
+  { value: "system", label: "System" },
+  { value: "jetbrains-mono", label: "JetBrains Mono" },
+  { value: "fira-code", label: "Fira Code" },
+] as const satisfies readonly {
+  value: SettingsMap["codeFont"];
+  label: string;
+}[];
 
 interface SettingsFormProps {
   initialSettings: SettingsMap;
@@ -114,6 +156,10 @@ export function SettingsForm({
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<SettingKey, string>>
   >({});
+
+  useEffect(() => {
+    applyAppearanceSettings(settings);
+  }, [settings]);
 
   // Keep drafts synchronized when external updates arrive (e.g. topbar theme/sidebar).
   useEffect(() => {
@@ -221,6 +267,9 @@ export function SettingsForm({
       String(DEFAULT_SETTINGS.defaultKeepAlive) &&
     settings.theme === DEFAULT_SETTINGS.theme &&
     settings.fontSize === DEFAULT_SETTINGS.fontSize &&
+    settings.colorPalette === DEFAULT_SETTINGS.colorPalette &&
+    settings.uiFont === DEFAULT_SETTINGS.uiFont &&
+    settings.codeFont === DEFAULT_SETTINGS.codeFont &&
     settings.sidebarCollapsed === DEFAULT_SETTINGS.sidebarCollapsed;
 
   async function handleReset() {
@@ -237,6 +286,9 @@ export function SettingsForm({
       defaultKeepAlive: DEFAULT_SETTINGS.defaultKeepAlive,
       theme: DEFAULT_SETTINGS.theme,
       fontSize: DEFAULT_SETTINGS.fontSize,
+      colorPalette: DEFAULT_SETTINGS.colorPalette,
+      uiFont: DEFAULT_SETTINGS.uiFont,
+      codeFont: DEFAULT_SETTINGS.codeFont,
       sidebarCollapsed: DEFAULT_SETTINGS.sidebarCollapsed,
     };
 
@@ -887,16 +939,15 @@ export function SettingsForm({
             <div>
               <h2 className="text-sm font-semibold">Appearance</h2>
               <p className="text-xs text-muted-foreground">
-                Theme and layout preferences synced across the workspace.
+                Choose how Hearth looks and reads across the workspace.
               </p>
             </div>
 
-            {/* Theme */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <Label className="text-sm">Color theme</Label>
+              <Label className="text-sm">Mode</Label>
               <div
                 role="radiogroup"
-                aria-label="Color theme"
+                aria-label="Color mode"
                 className="inline-flex rounded-lg border border-border bg-muted/40 p-1"
               >
                 {THEME_OPTIONS.map((opt) => {
@@ -958,6 +1009,134 @@ export function SettingsForm({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <div>
+                <Label className="text-sm">Color palette</Label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Palette choices adapt to your selected light or dark mode.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Color palette"
+                className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+              >
+                {COLOR_PALETTE_OPTIONS.map((option) => {
+                  const checked = settings.colorPalette === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={checked}
+                      onClick={() =>
+                        void commitField("colorPalette", option.value)
+                      }
+                      className={cn(
+                        "flex items-center justify-between rounded-lg border px-3 py-2.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        checked
+                          ? "border-primary bg-accent/50 text-foreground"
+                          : "border-border text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+                      )}
+                    >
+                      <span className="font-medium">{option.label}</span>
+                      <span className="flex gap-1" aria-hidden="true">
+                        {option.colors.map((color) => (
+                          <span
+                            key={color}
+                            className="size-3 rounded-full border border-foreground/10"
+                            style={{ backgroundColor: color }}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div>
+                <Label className="text-sm">Interface font</Label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Used for navigation, messages, and settings.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Interface font"
+                className="flex flex-wrap gap-2"
+              >
+                {UI_FONT_OPTIONS.map((option) => {
+                  const checked = settings.uiFont === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={checked}
+                      onClick={() => void commitField("uiFont", option.value)}
+                      className={cn(
+                        "rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        checked
+                          ? "border-primary bg-accent/50 text-foreground"
+                          : "border-border text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div>
+                <Label className="text-sm">Code font</Label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Used for code blocks and inline code.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Code font"
+                className="flex flex-wrap gap-2"
+              >
+                {CODE_FONT_OPTIONS.map((option) => {
+                  const checked = settings.codeFont === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={checked}
+                      onClick={() => void commitField("codeFont", option.value)}
+                      className={cn(
+                        "rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        checked
+                          ? "border-primary bg-accent/50 text-foreground"
+                          : "border-border text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              aria-label="Typography preview"
+              className="rounded-lg border border-border bg-background p-3"
+            >
+              <p className="text-sm leading-relaxed">
+                The quick brown fox jumps over the lazy dog.
+              </p>
+              <code className="mt-2 block font-mono text-xs text-muted-foreground">
+                const theme = &quot;made for you&quot;;
+              </code>
             </div>
 
             {/* Sidebar Collapsed */}
