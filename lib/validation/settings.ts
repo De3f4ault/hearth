@@ -19,6 +19,9 @@ export const SETTINGS_SCHEMAS = {
     z.number().int().min(-1),
   ]),
   theme: z.enum(["system", "light", "dark"]),
+  colorPalette: z.enum(["neutral", "slate", "warm"]),
+  uiFont: z.enum(["system", "inter", "roboto", "noto-sans"]),
+  codeFont: z.enum(["system", "jetbrains-mono", "fira-code"]),
   sidebarCollapsed: z.boolean(),
 } as const;
 
@@ -44,6 +47,9 @@ export const patchSettingsSchema = z
     defaultNumPredict: SETTINGS_SCHEMAS.defaultNumPredict,
     defaultKeepAlive: SETTINGS_SCHEMAS.defaultKeepAlive,
     theme: SETTINGS_SCHEMAS.theme,
+    colorPalette: SETTINGS_SCHEMAS.colorPalette,
+    uiFont: SETTINGS_SCHEMAS.uiFont,
+    codeFont: SETTINGS_SCHEMAS.codeFont,
     sidebarCollapsed: SETTINGS_SCHEMAS.sidebarCollapsed,
   })
   .partial()

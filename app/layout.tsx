@@ -1,5 +1,8 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/fira-code";
+import "@fontsource-variable/noto-sans";
+import "@fontsource-variable/roboto";
 import "katex/dist/katex.min.css";
 import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/layout/providers";

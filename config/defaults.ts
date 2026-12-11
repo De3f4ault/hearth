@@ -11,5 +11,8 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   defaultNumPredict: null,
   defaultKeepAlive: "5m",
   theme: "system",
+  colorPalette: "neutral",
+  uiFont: "inter",
+  codeFont: "jetbrains-mono",
   sidebarCollapsed: false,
 };
