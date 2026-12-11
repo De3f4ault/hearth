@@ -7,7 +7,6 @@ import {
   Boxes,
   ChevronDown,
   CornerDownRight,
-  Flame,
   Copy,
   Quote as QuoteIcon,
   RotateCcw,
@@ -24,6 +23,7 @@ import {
 } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HearthMark } from "@/components/branding/hearth-mark";
 import { APP_NAME } from "@/config/constants";
 import type { PreviewAttachment } from "@/lib/chat/attached-files";
 import {
@@ -364,9 +364,7 @@ export const MessageList = memo(function MessageList({
     return (
       <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 pt-10 pb-36">
         <div className="w-full max-w-xl space-y-6 text-center">
-          <div className="mx-auto flex size-12 items-center justify-center rounded-2xl border border-border bg-card shadow-xs">
-            <Flame className="size-6 text-primary" />
-          </div>
+          <HearthMark className="mx-auto size-12 rounded-2xl" size={48} />
 
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-tight">

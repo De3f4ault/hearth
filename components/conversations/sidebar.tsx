@@ -1,8 +1,9 @@
 "use client";
 
 import { useDeferredValue, useEffect, useState } from "react";
-import { Flame, PanelLeft, Search, Settings } from "lucide-react";
+import { PanelLeft, Search, Settings } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { HearthMark } from "@/components/branding/hearth-mark";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { APP_NAME } from "@/config/constants";
@@ -134,9 +135,7 @@ export function Sidebar({
     <aside className="flex h-full w-full shrink-0 flex-col border-r border-sidebar-border/60 bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:w-[268px] md:pb-0">
       <div className="flex h-13 items-center justify-between px-3.5 md:h-14 md:px-4">
         <div className="flex items-center gap-2">
-          <div className="flex size-8 items-center justify-center rounded-lg border border-sidebar-border/70 bg-sidebar-accent text-sidebar-primary shadow-xs">
-            <Flame className="size-4" />
-          </div>
+          <HearthMark className="size-8 rounded-lg" size={32} />
           <span className="text-sm font-semibold tracking-tight">{APP_NAME}</span>
         </div>
 

@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, Flame, Loader2, Lock } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { loginAction, type LoginActionState } from "@/app/login/actions";
+import { HearthMark } from "@/components/branding/hearth-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,9 +57,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
         )}
       >
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex size-11 items-center justify-center rounded-xl border border-border bg-muted/60">
-            <Flame className="size-5 text-foreground" />
-          </div>
+          <HearthMark className="mb-3 size-11 rounded-xl" size={44} />
           <h1 className="text-lg font-semibold tracking-tight text-foreground">
             Unlock Hearth
           </h1>
