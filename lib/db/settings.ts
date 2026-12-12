@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { DEFAULT_SETTINGS } from "@/config/defaults";
 import {
   SETTING_KEYS,
@@ -50,6 +51,8 @@ export async function getAllSettings(): Promise<SettingsMap> {
 
   return result;
 }
+
+export const getAllSettingsForRender = cache(getAllSettings);
 
 export async function setSetting<K extends SettingKey>(
   key: K,

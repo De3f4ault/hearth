@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { requirePageSession } from "@/lib/auth/server";
 import { listConversations } from "@/lib/db/conversations";
-import { getAllSettings } from "@/lib/db/settings";
+import { getAllSettingsForRender } from "@/lib/db/settings";
 
 /**
  * Server component that enforces session auth, fetches initial sidebar data,
@@ -14,7 +14,7 @@ export async function ServerAppShell({ children }: { children: ReactNode }) {
 
   const [conversations, initialSettings] = await Promise.all([
     listConversations(),
-    getAllSettings(),
+    getAllSettingsForRender(),
   ]);
 
   return (
