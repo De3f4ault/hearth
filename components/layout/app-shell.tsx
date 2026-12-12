@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { SecurityBanner } from "@/components/auth/security-banner";
 import { CommandPalette } from "@/components/layout/command-palette";
@@ -14,6 +14,13 @@ import type { SettingsSectionId } from "@/components/settings/settings-form";
 import type { SettingsMap } from "@/lib/validation/settings";
 import type { SerializedConversation } from "@/types/chat";
 import { Topbar } from "./topbar";
+
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_MAX_WIDTH = 420;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width));
+}
 
 interface AppShellProps {
   initialConversations: SerializedConversation[];
@@ -31,6 +38,12 @@ export function AppShell({
   const router = useRouter();
   const { settings, updateSettings } = useSettings(initialSettings);
   const sidebarCollapsed = settings.sidebarCollapsed;
+  const [sidebarWidth, setSidebarWidth] = useState(settings.sidebarWidth);
+  const sidebarWidthRef = useRef(settings.sidebarWidth);
+  const initialResizeWidthRef = useRef(settings.sidebarWidth);
+  const isResizingSidebarRef = useRef(false);
+  const resizePointerIdRef = useRef<number | null>(null);
+  const updateSettingsRef = useRef(updateSettings);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -40,6 +53,16 @@ export function AppShell({
   useEffect(() => {
     applyAppearanceSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    updateSettingsRef.current = updateSettings;
+  }, [updateSettings]);
+
+  useEffect(() => {
+    if (isResizingSidebarRef.current) return;
+    sidebarWidthRef.current = settings.sidebarWidth;
+    setSidebarWidth(settings.sidebarWidth);
+  }, [settings.sidebarWidth]);
 
   function openSettings(section: SettingsSectionId) {
     setSettingsSection(section);
@@ -109,15 +132,128 @@ export function AppShell({
     }
   }
 
+  function startSidebarResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    isResizingSidebarRef.current = true;
+    resizePointerIdRef.current = event.pointerId;
+    initialResizeWidthRef.current = settings.sidebarWidth;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }
+
+  function updateSidebarWidthFromPointer(clientX: number) {
+    const nextWidth = clampSidebarWidth(clientX);
+    sidebarWidthRef.current = nextWidth;
+    setSidebarWidth(nextWidth);
+  }
+
+  function handleSidebarResizePointerMove(
+    event: React.PointerEvent<HTMLDivElement>
+  ) {
+    if (
+      !isResizingSidebarRef.current ||
+      event.pointerId !== resizePointerIdRef.current
+    ) {
+      return;
+    }
+
+    updateSidebarWidthFromPointer(event.clientX);
+  }
+
+  function finishSidebarResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (
+      !isResizingSidebarRef.current ||
+      event.pointerId !== resizePointerIdRef.current
+    ) {
+      return;
+    }
+
+    if (event.type === "pointerup") {
+      updateSidebarWidthFromPointer(event.clientX);
+    }
+
+    isResizingSidebarRef.current = false;
+    resizePointerIdRef.current = null;
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    const nextWidth = sidebarWidthRef.current;
+    const previousWidth = initialResizeWidthRef.current;
+    if (nextWidth === previousWidth) return;
+
+    void updateSettingsRef.current({ sidebarWidth: nextWidth }).then((result) => {
+      if (result.ok) return;
+      sidebarWidthRef.current = previousWidth;
+      setSidebarWidth(previousWidth);
+      toast.error(result.error);
+    });
+  }
+
+  function handleSidebarResizeKeyDown(
+    event: React.KeyboardEvent<HTMLDivElement>
+  ) {
+    let nextWidth: number;
+    if (event.key === "ArrowLeft") {
+      nextWidth = clampSidebarWidth(sidebarWidth - (event.shiftKey ? 32 : 16));
+    } else if (event.key === "ArrowRight") {
+      nextWidth = clampSidebarWidth(sidebarWidth + (event.shiftKey ? 32 : 16));
+    } else if (event.key === "Home") {
+      nextWidth = SIDEBAR_MIN_WIDTH;
+    } else if (event.key === "End") {
+      nextWidth = SIDEBAR_MAX_WIDTH;
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    const previousWidth = settings.sidebarWidth;
+    sidebarWidthRef.current = nextWidth;
+    setSidebarWidth(nextWidth);
+    void updateSettingsRef.current({ sidebarWidth: nextWidth }).then((result) => {
+      if (result.ok) return;
+      sidebarWidthRef.current = previousWidth;
+      setSidebarWidth(previousWidth);
+      toast.error(result.error);
+    });
+  }
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background">
       {!sidebarCollapsed && (
-        <div className="hidden h-full border-r border-sidebar-border md:block">
+        <div
+          style={{ width: sidebarWidth }}
+          className="relative hidden h-full shrink-0 border-r border-sidebar-border md:block"
+        >
           <Sidebar
             initialConversations={initialConversations}
             onCollapse={() => void toggleDesktopSidebar()}
             onOpenSettings={openSettings}
           />
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            aria-valuetext={`${sidebarWidth} pixels`}
+            tabIndex={0}
+            onPointerDown={startSidebarResize}
+            onPointerMove={handleSidebarResizePointerMove}
+            onPointerUp={finishSidebarResize}
+            onPointerCancel={finishSidebarResize}
+            onLostPointerCapture={finishSidebarResize}
+            onKeyDown={handleSidebarResizeKeyDown}
+            className="group/resize absolute inset-y-0 right-[-4px] z-30 flex w-2 touch-none cursor-col-resize items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="h-10 w-1 rounded-full bg-border/60 opacity-0 transition-opacity group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100" />
+          </div>
         </div>
       )}
 

@@ -1,12 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import useSWR from "swr";
 import {
   Copy,
+  Eye,
   Loader2,
-  MoreHorizontal,
+  Paperclip,
   Pencil,
   Pin,
   PinOff,
@@ -18,10 +20,20 @@ import { cn } from "@/lib/utils";
 import { useActiveGenerations } from "@/components/providers/active-generations-provider";
 import { useConversations } from "@/hooks/use-conversations";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuTrigger,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
@@ -30,8 +42,137 @@ import {
 } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import type { ApiResponse } from "@/types/api";
-import type { SerializedConversation, SerializedMessage } from "@/types/chat";
+import type {
+  ConversationPreviewMap,
+  ConversationPreviewPoint,
+  SerializedConversation,
+  SerializedMessage,
+} from "@/types/chat";
 import { HighlightedSnippet } from "./highlighted-snippet";
+
+async function fetchConversationPreview(
+  url: string
+): Promise<ConversationPreviewMap> {
+  const response = await fetch(url, { cache: "no-store" });
+  const body = (await response.json()) as ApiResponse<ConversationPreviewMap>;
+  if (!response.ok || !body.ok) {
+    throw new Error(
+      !body.ok
+        ? body.error.message
+        : `Failed to load conversation preview (HTTP ${response.status})`
+    );
+  }
+  return body.data;
+}
+
+function getPreviewPointTitle(point: ConversationPreviewPoint): string {
+  if (point.kind === "anchor") return "Start";
+  if (point.kind === "follow_up") return "Follow-up";
+  if (point.conceptName) {
+    return point.conceptName
+      .split("-")
+      .filter(Boolean)
+      .map((word) => word[0].toUpperCase() + word.slice(1))
+      .join(" ");
+  }
+
+  switch (point.relation) {
+    case "prerequisite_dive":
+      return "Deeper dive";
+    case "sibling_topic":
+      return "Related topic";
+    case "return_to_main":
+      return "Back to main";
+    default:
+      return "Topic shift";
+  }
+}
+
+interface ConversationPreviewContentProps {
+  conversation: SerializedConversation;
+  previewMap?: ConversationPreviewMap;
+  previewError?: Error;
+  isPreviewLoading: boolean;
+  isStreaming: boolean;
+}
+
+function ConversationPreviewContent({
+  conversation,
+  previewMap,
+  previewError,
+  isPreviewLoading,
+  isStreaming,
+}: ConversationPreviewContentProps) {
+  return (
+    <>
+      <p className="truncate pr-7 text-sm font-semibold">
+        {conversation.title}
+      </p>
+      <div className="flex min-w-0 items-center justify-between gap-2 text-[10px] text-muted-foreground">
+        <span className="truncate">{conversation.model}</span>
+        <span className="shrink-0">
+          {conversation.messageCount.toLocaleString("en-US")} messages
+        </span>
+      </div>
+      <div className="border-t border-border pt-2">
+        {isPreviewLoading ? (
+          <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" />
+            Loading conversation map…
+          </div>
+        ) : previewError ? (
+          <p className="py-1 text-xs text-muted-foreground">
+            Conversation preview unavailable.
+          </p>
+        ) : previewMap?.points.length ? (
+          <div className="space-y-3">
+            {previewMap.points.map((point) => (
+              <div className="min-w-0" key={point.messageId}>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <p className="truncate text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    {getPreviewPointTitle(point)}
+                  </p>
+                  <span className="shrink-0 text-[9px] text-muted-foreground">
+                    Turn {point.turnIndex}/{previewMap.totalUserTurns}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex min-w-0 items-start gap-1">
+                  {point.hasPastedContent ? (
+                    <span
+                      aria-label="Includes pasted content"
+                      className="mt-0.5 shrink-0 text-muted-foreground"
+                      role="img"
+                    >
+                      <Paperclip aria-hidden="true" className="size-3" />
+                    </span>
+                  ) : null}
+                  <p className="min-w-0 whitespace-pre-wrap break-words text-xs leading-4 text-foreground/90">
+                    {point.prompt}
+                  </p>
+                </div>
+                {point.summary ? (
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[10px] leading-4 text-muted-foreground">
+                    {point.summary}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="py-1 text-xs text-muted-foreground">
+            No message preview available.
+          </p>
+        )}
+      </div>
+      {isStreaming || conversation.isPinned ? (
+        <div className="flex gap-2 border-t border-border pt-2 text-[11px] text-muted-foreground">
+          {isStreaming ? <span>Generating</span> : null}
+          {conversation.isPinned ? <span>Pinned</span> : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 interface ConversationItemProps {
   conversation: SerializedConversation;
@@ -44,8 +185,7 @@ interface ConversationItemProps {
  * A single sidebar conversation row.
  *
  * Features:
- * - Three-dot DropdownMenu (visible on hover/focus-within) with Rename + Delete.
- * - Right-click context menu (bonus) opens the same dropdown.
+ * - Right-click or keyboard context menu with conversation actions.
  * - Inline rename: click menu → Rename → Input auto-focused; Enter/blur saves,
  *   Esc cancels. Optimistic mutate + rollback on error.
  * - AlertDialog for delete with spinner and inline error (close-on-success).
@@ -61,6 +201,9 @@ export function ConversationItem({
   const router = useRouter();
   const { mutateConversations } = useConversations();
   const { requestAiRename, isAiRenamingConversation } = useActiveGenerations();
+  const titleViewportRef = useRef<HTMLSpanElement>(null);
+  const titleTextRef = useRef<HTMLSpanElement>(null);
+  const [titleOverflow, setTitleOverflow] = useState(0);
 
   // ---- rename state ----
   const [isEditing, setIsEditing] = useState(false);
@@ -72,6 +215,20 @@ export function ConversationItem({
   // ---- menu & prefetch state ----
   const [menuOpen, setMenuOpen] = useState(false);
   const [shouldPrefetch, setShouldPrefetch] = useState(false);
+  const [previewRequested, setPreviewRequested] = useState(false);
+  const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
+  const previewKey = previewRequested
+    ? `/api/conversations/${conversation.id}/preview-map?updatedAt=${encodeURIComponent(conversation.lastMessageAt)}`
+    : null;
+  const {
+    data: previewMap,
+    error: previewError,
+    isLoading: isPreviewLoading,
+  } = useSWR(previewKey, fetchConversationPreview, {
+    dedupingInterval: 60_000,
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+  });
 
   // ---- rename handlers ----
   function startEditing() {
@@ -277,13 +434,46 @@ export function ConversationItem({
     });
   }
 
-  // ---- context menu ----
-  function handleContextMenu(e: React.MouseEvent) {
-    e.preventDefault();
-    setMenuOpen(true);
+  function handleContextMenuShortcut(
+    event: React.KeyboardEvent<HTMLAnchorElement>
+  ) {
+    if (
+      event.key !== "ContextMenu" &&
+      !(event.shiftKey && event.key === "F10")
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + Math.min(20, rect.width / 2),
+        clientY: rect.top + rect.height / 2,
+      })
+    );
   }
 
   const isStreaming = conversation.hasStreamingMessage;
+
+  useEffect(() => {
+    const viewport = titleViewportRef.current;
+    const titleText = titleTextRef.current;
+    if (!viewport || !titleText) return;
+
+    const measureOverflow = () => {
+      setTitleOverflow(Math.max(0, titleText.scrollWidth - viewport.clientWidth));
+    };
+
+    measureOverflow();
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(measureOverflow);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [conversation.title]);
 
   // ---- render ----
   if (isEditing) {
@@ -304,139 +494,225 @@ export function ConversationItem({
 
   return (
     <>
-      <div
-        className={cn(
-          "group relative flex items-center rounded-lg transition-colors before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary before:content-['']",
-          isActive
-            ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs before:opacity-100"
-            : "text-sidebar-foreground/80 before:opacity-0 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
-        )}
-        onContextMenu={handleContextMenu}
-      >
-        <Link
-          href={`/chat/${conversation.id}`}
-          prefetch={shouldPrefetch ? true : false}
-          onMouseEnter={() => setShouldPrefetch(true)}
-          onFocus={() => setShouldPrefetch(true)}
-          onClick={onNavigate}
-          title={conversation.title}
-          className="flex min-w-0 flex-1 flex-col justify-center px-3 py-2.5 text-sm md:py-1.5 md:text-[13px]"
-        >
-          <span className="flex items-center gap-1.5 truncate leading-snug">
-            {conversation.isPinned ? (
-              <Pin className="size-3 shrink-0 text-primary" />
-            ) : null}
-            <span className="truncate">{conversation.title}</span>
-          </span>
-          {searchSnippet ? (
-            <HighlightedSnippet
-              text={searchSnippet}
-              className="mt-0.5 truncate text-[11px] text-muted-foreground"
-            />
-          ) : null}
-        </Link>
-
-        {/* Three-dot menu — always visible on mobile touch, hover-revealed on desktop */}
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger
+    <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      <ContextMenuTrigger
+        render={
+          <div
             className={cn(
-              "mr-1.5 flex size-8 shrink-0 items-center justify-center rounded opacity-100 transition-opacity md:mr-1 md:size-6 md:opacity-0",
-              "md:group-hover:opacity-100 md:group-focus-within:opacity-100",
-              menuOpen && "md:opacity-100",
-              "hover:bg-sidebar-accent-foreground/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              "group relative flex items-center rounded-lg transition-colors before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary before:content-['']",
+              isActive
+                ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs before:opacity-100"
+                : "text-sidebar-foreground/80 before:opacity-0 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
             )}
-            aria-label="Conversation options"
+          />
+        }
+      >
+        <Tooltip
+          onOpenChange={(open) => {
+            if (open) setPreviewRequested(true);
+          }}
+        >
+          <TooltipTrigger
+            render={
+              <Link
+                href={`/chat/${conversation.id}`}
+                prefetch={shouldPrefetch ? true : false}
+                onMouseEnter={() => setShouldPrefetch(true)}
+                onFocus={() => setShouldPrefetch(true)}
+                onClick={onNavigate}
+                onKeyDown={handleContextMenuShortcut}
+                aria-keyshortcuts="Shift+F10 ContextMenu"
+                className="conversation-item-link flex min-w-0 flex-1 flex-col justify-center px-2 py-2.5 text-sm md:py-2 md:text-[13px]"
+              />
+            }
           >
-            <MoreHorizontal className="size-4 md:size-3.5" />
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent
-            align="start"
-            side="bottom"
-            sideOffset={4}
-            className="min-w-44 rounded-xl p-1"
-          >
-            <DropdownMenuItem
-              onClick={() => {
-                setMenuOpen(false);
-                startEditing();
-              }}
-            >
-              <Pencil className="size-4" />
-              Rename
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => {
-                handleAiRename();
-              }}
-            >
-              {isAiRenaming ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Sparkles className="size-4" />
-              )}
-              Rename with AI
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => {
-                void handleTogglePin();
-              }}
-            >
+            <span className="flex min-w-0 items-center gap-1.5 leading-snug">
               {conversation.isPinned ? (
-                <>
-                  <PinOff className="size-4" />
-                  Unpin
-                </>
-              ) : (
-                <>
-                  <Pin className="size-4" />
-                  Pin
-                </>
-              )}
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => {
-                void handleCopyAsMarkdown();
-              }}
-            >
-              <Copy className="size-4" />
-              Copy as Markdown
-            </DropdownMenuItem>
-
-            {isStreaming ? (
-              <Tooltip>
-                {/* Wrapper needed: disabled elements don't fire mouse events */}
-                <TooltipTrigger render={<span className="block" />}>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled
-                    className="pointer-events-none"
-                  >
-                    <Trash2 className="size-4" />
-                    Delete
-                  </DropdownMenuItem>
-                </TooltipTrigger>
-                <TooltipContent side="right">
-                  Stop generation first
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => {
-                  void handleDelete();
-                }}
+                <Pin className="size-3 shrink-0 text-primary" />
+              ) : null}
+              <span
+                ref={titleViewportRef}
+                className="conversation-title-viewport block min-w-0 flex-1 overflow-hidden"
               >
-                <Trash2 className="size-4" />
-                Delete
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+                <span
+                  ref={titleTextRef}
+                  className="conversation-title-text inline-block whitespace-nowrap"
+                  data-overflowing={titleOverflow > 0 ? "true" : undefined}
+                  style={
+                    titleOverflow > 0
+                      ? ({
+                          "--title-overflow": `${-titleOverflow}px`,
+                        "--title-duration": `${Math.max(1, titleOverflow / 80)}s`,
+                        } as CSSProperties)
+                      : undefined
+                  }
+                >
+                  {conversation.title}
+                </span>
+              </span>
+            </span>
+            {searchSnippet ? (
+              <HighlightedSnippet
+                text={searchSnippet}
+                className="mt-0.5 truncate text-[11px] text-muted-foreground"
+              />
+            ) : null}
+          </TooltipTrigger>
+          <TooltipContent
+            side="right"
+            align="center"
+            sideOffset={8}
+            style={{
+              width: "min(28rem, calc(100vw - 2rem))",
+              maxHeight: "min(70dvh, calc(100dvh - 2rem))",
+              scrollBehavior: "smooth",
+              overscrollBehavior: "contain",
+            }}
+            role="region"
+            aria-label="Conversation preview"
+            tabIndex={0}
+            className="max-w-[calc(100vw-2rem)] flex-col items-stretch gap-2.5 overflow-y-auto overscroll-contain touch-pan-y border border-border bg-popover px-3 py-3 text-popover-foreground"
+            arrowClassName="bg-popover fill-popover"
+          >
+            <ConversationPreviewContent
+              conversation={conversation}
+              previewMap={previewMap}
+              previewError={previewError}
+              isPreviewLoading={isPreviewLoading}
+              isStreaming={isStreaming}
+            />
+          </TooltipContent>
+        </Tooltip>
+
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+      <DropdownMenuGroup>
+        <DropdownMenuItem
+          className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px]"
+          onClick={() => {
+            setMenuOpen(false);
+            setPreviewRequested(true);
+            setPreviewDialogOpen(true);
+          }}
+        >
+          <Eye className="size-4" />
+          Preview conversation
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px]"
+          onClick={() => {
+            setMenuOpen(false);
+            startEditing();
+          }}
+        >
+          <Pencil className="size-4" />
+          Rename
+        </DropdownMenuItem>
+
+        <DropdownMenuItem
+          className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px]"
+          onClick={() => {
+            handleAiRename();
+          }}
+        >
+          {isAiRenaming ? (
+            <Loader2 className="size-4 animate-spin text-primary" />
+          ) : (
+            <Sparkles className="size-4 text-primary" />
+          )}
+          Rename with AI
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+
+      <DropdownMenuSeparator />
+
+      <DropdownMenuGroup>
+        <DropdownMenuItem
+          className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px]"
+          onClick={() => {
+            void handleTogglePin();
+          }}
+        >
+          {conversation.isPinned ? (
+            <>
+              <PinOff className="size-4" />
+              Unpin
+            </>
+          ) : (
+            <>
+              <Pin className="size-4" />
+              Pin
+            </>
+          )}
+        </DropdownMenuItem>
+
+        <DropdownMenuItem
+          className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px]"
+          onClick={() => {
+            void handleCopyAsMarkdown();
+          }}
+        >
+          <Copy className="size-4" />
+          Copy as Markdown
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+
+      <DropdownMenuSeparator />
+
+      {isStreaming ? (
+        <Tooltip>
+          {/* Wrapper needed: disabled elements don't fire mouse events */}
+          <TooltipTrigger render={<span className="block" />}>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled
+              className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px] pointer-events-none"
+            >
+              <Trash2 className="size-4" />
+              Delete
+            </DropdownMenuItem>
+          </TooltipTrigger>
+          <TooltipContent side="right">
+            Stop generation first
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        <DropdownMenuItem
+          variant="destructive"
+          className="min-h-8 gap-2 rounded-md px-2 py-1.5 text-[13px]"
+          onClick={() => {
+            void handleDelete();
+          }}
+        >
+          <Trash2 className="size-4" />
+          Delete
+        </DropdownMenuItem>
+      )}
+      </ContextMenuContent>
+    </ContextMenu>
+    <Dialog open={previewDialogOpen} onOpenChange={setPreviewDialogOpen}>
+      <DialogContent
+        style={{
+          width: "min(28rem, calc(100vw - 2rem))",
+          maxHeight: "min(70dvh, calc(100dvh - 2rem))",
+          scrollBehavior: "smooth",
+          overscrollBehavior: "contain",
+        }}
+        className="flex-col gap-2.5 overflow-y-auto overscroll-contain p-3 sm:max-w-none"
+      >
+        <DialogTitle className="sr-only">{conversation.title}</DialogTitle>
+        <DialogDescription className="sr-only">
+          Conversation overview and selected turns.
+        </DialogDescription>
+        <ConversationPreviewContent
+          conversation={conversation}
+          previewMap={previewMap}
+          previewError={previewError}
+          isPreviewLoading={isPreviewLoading}
+          isStreaming={isStreaming}
+        />
+      </DialogContent>
+    </Dialog>
     </>
   );
 }

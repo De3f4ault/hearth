@@ -168,6 +168,32 @@ html[data-code-font="fira-code"] {
   --app-font-mono: "Fira Code Variable", ui-monospace, SFMono-Regular, monospace;
 }
 
+@keyframes conversation-title-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--title-overflow));
+  }
+}
+
+.conversation-item-link:hover
+  .conversation-title-text[data-overflowing="true"],
+.conversation-item-link:focus-visible
+  .conversation-title-text[data-overflowing="true"] {
+  animation: conversation-title-marquee var(--title-duration) linear infinite
+    alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-item-link:hover
+    .conversation-title-text[data-overflowing="true"],
+  .conversation-item-link:focus-visible
+    .conversation-title-text[data-overflowing="true"] {
+    animation: none;
+  }
+}
+
 html[data-color-palette="slate"] {
   --background: oklch(0.985 0.006 255);
   --foreground: oklch(0.2 0.025 255);

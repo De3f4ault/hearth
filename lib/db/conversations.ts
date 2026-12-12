@@ -15,7 +15,8 @@ type ConversationWithCount = Conversation & {
 };
 
 export function serializeConversation(
-  row: Conversation | ConversationWithCount
+  row: Conversation | ConversationWithCount,
+  messageCount = 0
 ): SerializedConversation {
   return {
     id: row.id,
@@ -32,6 +33,7 @@ export function serializeConversation(
     // defaults to false — callers that need it must use listConversations.
     hasStreamingMessage:
       "_count" in row ? (row as ConversationWithCount)._count.messages > 0 : false,
+    messageCount,
     lastMessageAt: row.lastMessageAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -39,23 +41,40 @@ export function serializeConversation(
 }
 
 export async function listConversations(): Promise<SerializedConversation[]> {
-  const rows = await prisma.conversation.findMany({
-    orderBy: [
-      { isPinned: "desc" },
-      { lastMessageAt: "desc" },
-      { id: "desc" },
-    ],
-    include: {
-      _count: {
-        select: {
-          // Count only STREAMING messages so the client can disable the
-          // delete button during active generation.
-          messages: { where: { status: "STREAMING" } },
+  const [rows, messageCounts] = await Promise.all([
+    prisma.conversation.findMany({
+      orderBy: [
+        { isPinned: "desc" },
+        { lastMessageAt: "desc" },
+        { id: "desc" },
+      ],
+      include: {
+        _count: {
+          select: {
+            // Count only STREAMING messages so the client can disable the
+            // delete button during active generation.
+            messages: { where: { status: "STREAMING" } },
+          },
         },
       },
-    },
-  });
-  return rows.map(serializeConversation);
+    }),
+    prisma.message.groupBy({
+      by: ["conversationId"],
+      _count: { _all: true },
+    }),
+  ]);
+  const messageCountByConversation = new Map(
+    messageCounts.map(({ conversationId, _count }) => [
+      conversationId,
+      _count._all,
+    ])
+  );
+  return rows.map((row) =>
+    serializeConversation(
+      row,
+      messageCountByConversation.get(row.id) ?? 0
+    )
+  );
 }
 
 export interface ActivePathMessageMeta {

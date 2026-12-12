@@ -270,7 +270,8 @@ export function SettingsForm({
     settings.colorPalette === DEFAULT_SETTINGS.colorPalette &&
     settings.uiFont === DEFAULT_SETTINGS.uiFont &&
     settings.codeFont === DEFAULT_SETTINGS.codeFont &&
-    settings.sidebarCollapsed === DEFAULT_SETTINGS.sidebarCollapsed;
+    settings.sidebarCollapsed === DEFAULT_SETTINGS.sidebarCollapsed &&
+    settings.sidebarWidth === DEFAULT_SETTINGS.sidebarWidth;
 
   async function handleReset() {
     if (isAtDefaults) return;
@@ -290,6 +291,7 @@ export function SettingsForm({
       uiFont: DEFAULT_SETTINGS.uiFont,
       codeFont: DEFAULT_SETTINGS.codeFont,
       sidebarCollapsed: DEFAULT_SETTINGS.sidebarCollapsed,
+      sidebarWidth: DEFAULT_SETTINGS.sidebarWidth,
     };
 
     setFieldErrors({});

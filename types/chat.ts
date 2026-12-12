@@ -34,6 +34,7 @@ export interface SerializedConversation {
   /** True when the conversation has at least one STREAMING message.
    *  Computed server-side via Prisma _count so the client never queries messages. */
   hasStreamingMessage: boolean;
+  messageCount: number;
   lastMessageAt: string;
   createdAt: string;
   updatedAt: string;
@@ -100,4 +101,20 @@ export interface SerializedConceptNode {
   laneIndex: number;
   summary: string | null;
   createdAt: string;
+}
+
+export interface ConversationPreviewPoint {
+  kind: "anchor" | "shift" | "follow_up";
+  messageId: string;
+  turnIndex: number;
+  prompt: string;
+  hasPastedContent: boolean;
+  conceptName: string | null;
+  relation: ConceptRelation | null;
+  summary: string | null;
+}
+
+export interface ConversationPreviewMap {
+  totalUserTurns: number;
+  points: ConversationPreviewPoint[];
 }

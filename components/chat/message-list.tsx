@@ -103,23 +103,24 @@ export const MessageList = memo(function MessageList({
   const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const INITIAL_TAIL_COUNT = 8;
-  const [showAllMessages, setShowAllMessages] = useState(() => {
-    if (messages.length <= INITIAL_TAIL_COUNT) return true;
-    if (conversationId && typeof window !== "undefined") {
-      return getScrollPosition(conversationId) !== null;
-    }
-    return false;
-  });
+  const [showAllMessages, setShowAllMessages] = useState(
+    messages.length <= INITIAL_TAIL_COUNT
+  );
 
   useEffect(() => {
     if (showAllMessages) return;
+    if (conversationId && getScrollPosition(conversationId) !== null) {
+      setShowAllMessages(true);
+      return;
+    }
+
     const rafId = requestAnimationFrame(() => {
       startTransition(() => {
         setShowAllMessages(true);
       });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [showAllMessages]);
+  }, [conversationId, messages.length, showAllMessages]);
   const [selectionAction, setSelectionAction] = useState<{
     text: string;
     top: number;

@@ -715,10 +715,8 @@ export function MessageInput({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             className={cn(
-              "rounded-2xl border bg-background px-2.5 py-2 shadow-md transition-colors focus-within:border-ring/50",
-              isDragging
-                ? "border-sky-500/60 ring-2 ring-sky-500/30"
-                : "border-border/80"
+              "space-y-2 rounded-2xl transition-colors",
+              isDragging && "ring-2 ring-sky-500/30"
             )}
           >
             <input
@@ -729,243 +727,265 @@ export function MessageInput({
               onChange={handleAttachmentInputChange}
             />
 
-            {attachedImages.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2 px-0.5">
-                {attachedImages.map((img) => (
-                  <div
-                    key={img.id}
-                    className="animate-in fade-in-0 zoom-in-95 duration-150 group/image relative flex w-20 shrink-0 flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 p-1.5"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={img.url}
-                      alt={img.filename}
-                      className="size-16 rounded-lg object-cover"
-                    />
-                    <span className="w-full truncate px-0.5 text-[10px] font-medium">
-                      {img.filename}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAttachedImages((prev) =>
-                          prev.filter((item) => item.id !== img.id)
-                        )
-                      }
-                      className="absolute top-2 right-2 rounded-full bg-background/85 p-1 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-foreground group-hover/image:opacity-100 focus:opacity-100"
-                      aria-label={`Remove ${img.filename}`}
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {isEditingPrompt ? (
-              <div className="mb-1.5 flex items-center justify-between rounded-lg bg-muted/60 px-2.5 py-1 text-[11px] text-muted-foreground">
-                <span>Editing prompt — submitting creates a new branch</span>
-                <button
-                  type="button"
-                  onClick={onCancelEdit}
-                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-background hover:text-foreground"
-                >
-                  <X className="size-3" />
-                  <span>Cancel</span>
-                </button>
-              </div>
-            ) : null}
-
-            {hasUnsupportedImages ? (
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300">
-                <AlertTriangle className="size-3.5 shrink-0" />
-                <span>
-                  Selected model &ldquo;{selectedModel}&rdquo; does not support
-                  images. Remove attached images or switch to a vision model.
-                </span>
-              </div>
-            ) : null}
-
-            {attachedFiles.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2 px-0.5">
-                {attachedFiles.map((file) => (
-                  <div
-                    key={file.id}
-                    className="animate-in fade-in-0 zoom-in-95 duration-150 group inline-flex min-h-14 max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-2.5 py-2 text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenFilePreview?.({
-                          filename: file.filename,
-                          lang:
-                            EXT_TO_LANG[file.extension] ??
-                            (file.extension || "text"),
-                          content: file.content,
-                          sizeBytes: file.content.length,
-                          kind: "file",
-                        })
-                      }
-                      className="flex items-center gap-2 text-left hover:text-foreground"
-                      title="Click to preview file"
-                    >
-                      <FileText className="size-3.5 shrink-0 text-emerald-500" />
-                      <div className="min-w-0">
-                        <p className="max-w-40 truncate font-medium leading-tight">
-                          {file.filename}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {(file.extension || "TXT").toUpperCase()} ·{" "}
-                          {formatBytesLabel(file.content.length)}
-                        </p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAttachedFiles((prev) =>
-                          prev.filter((f) => f.id !== file.id)
-                        )
-                      }
-                      className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      aria-label={`Remove file ${file.filename}`}
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {pastedChunks.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2 px-0.5">
-                {pastedChunks.map((chunk) => (
-                  <div
-                    key={chunk.id}
-                    className="group inline-flex items-center gap-2 rounded-xl border border-border/70 bg-background/60 px-2.5 py-1.5 text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPreviewChunk(chunk)}
-                      className="flex items-center gap-2 text-left hover:text-foreground"
-                      title="Click to preview pasted text"
-                    >
-                      <FileText className="size-3.5 shrink-0 text-sky-400" />
-                      <div className="min-w-0">
-                        <p className="max-w-36 truncate font-medium leading-tight">
-                          {chunk.previewTitle}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          TXT · {formatBytesLabel(chunk.content.length)}
-                        </p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPastedChunks((prev) =>
-                          prev.filter((c) => c.id !== chunk.id)
-                        )
-                      }
-                      className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      aria-label="Remove pasted text"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {quotedTexts.length > 0 ? (
-              <div className="mb-2 space-y-2 px-1 pt-1">
-                {quotedTexts.map((quote, index) => (
-                  <div key={`${index}-${quote.length}`} className="flex gap-2">
-                    <blockquote className="min-w-0 flex-1 border-l-2 border-muted-foreground/35 py-0.5 pl-3 text-xs leading-relaxed text-muted-foreground">
-                      <p className="line-clamp-4 whitespace-pre-wrap break-words">
-                        {quote}
-                      </p>
-                    </blockquote>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveQuote(index)}
-                      className="mt-0.5 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      aria-label={`Remove quoted text ${index + 1}`}
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="flex items-end gap-1">
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={isGenerating}
-                        onClick={() => attachmentInputRef.current?.click()}
-                        aria-label="Attach file or image"
-                        className="mb-0.5 size-7 shrink-0 rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+            {attachedImages.length > 0 ||
+            attachedFiles.length > 0 ||
+            pastedChunks.length > 0 ||
+            quotedTexts.length > 0 ? (
+              <div
+                role="group"
+                aria-label="Attached content"
+                className="flex flex-col gap-2 rounded-2xl border border-border/70 bg-muted/20 p-2.5"
+              >
+                {attachedImages.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 px-0.5">
+                    {attachedImages.map((img) => (
+                      <div
+                        key={img.id}
+                        className="animate-in fade-in-0 zoom-in-95 duration-150 group/image relative flex w-20 shrink-0 flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 p-1.5"
                       >
-                        <Plus className="size-3.5 shrink-0" />
-                      </Button>
-                    }
-                  />
-                  <TooltipContent side="top">
-                    {supportsVision
-                      ? "Upload docs or images (Max 512 KB text)"
-                      : "Upload text or code files (Max 512 KB)"}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={img.url}
+                          alt={img.filename}
+                          className="size-16 rounded-lg object-cover"
+                        />
+                        <span className="w-full truncate px-0.5 text-[10px] font-medium">
+                          {img.filename}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachedImages((prev) =>
+                              prev.filter((item) => item.id !== img.id)
+                            )
+                          }
+                          className="absolute top-2 right-2 rounded-full bg-background/85 p-1 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-foreground group-hover/image:opacity-100 focus:opacity-100"
+                          aria-label={`Remove ${img.filename}`}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
 
-              <Textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => {
-                  isTypingRecentlyRef.current = true;
-                  if (typingCooldownRef.current) {
-                    clearTimeout(typingCooldownRef.current);
-                  }
-                  typingCooldownRef.current = setTimeout(() => {
-                    isTypingRecentlyRef.current = false;
-                  }, 1500);
-                  autoResizeTextarea(e.target);
-                  onInputChange(e.target.value);
-                }}
-                onPaste={handlePaste}
-                onKeyDown={handleKeyDown}
-                placeholder={
-                  hasModel
-                    ? `Message ${selectedModel}…`
-                    : "Select or pull a model to begin…"
-                }
-                rows={1}
-                style={{ backgroundColor: "transparent" }}
-                className="min-h-9 max-h-48 min-w-0 flex-1 resize-none overflow-y-hidden border-0 bg-transparent px-1.5 py-2 text-sm leading-5 shadow-none focus-visible:ring-0"
-              />
+                {attachedFiles.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 px-0.5">
+                    {attachedFiles.map((file) => (
+                      <div
+                        key={file.id}
+                        className="animate-in fade-in-0 zoom-in-95 duration-150 group inline-flex min-h-14 max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-2.5 py-2 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenFilePreview?.({
+                              filename: file.filename,
+                              lang:
+                                EXT_TO_LANG[file.extension] ??
+                                (file.extension || "text"),
+                              content: file.content,
+                              sizeBytes: file.content.length,
+                              kind: "file",
+                            })
+                          }
+                          className="flex items-center gap-2 text-left hover:text-foreground"
+                          title="Click to preview file"
+                        >
+                          <FileText className="size-3.5 shrink-0 text-emerald-500" />
+                          <div className="min-w-0">
+                            <p className="max-w-40 truncate font-medium leading-tight">
+                              {file.filename}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {(file.extension || "TXT").toUpperCase()} ·{" "}
+                              {formatBytesLabel(file.content.length)}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachedFiles((prev) =>
+                              prev.filter((f) => f.id !== file.id)
+                            )
+                          }
+                          className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          aria-label={`Remove file ${file.filename}`}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
 
-              <div className="mb-0.5 flex shrink-0 items-center">
-                {isGenerating ? (
-                  <StopButton onStop={onStop} />
-                ) : (
-                  <Button
-                    type="submit"
-                    size="icon-sm"
-                    variant={canSend ? "default" : "secondary"}
-                    disabled={!canSend}
-                    aria-label="Send message"
-                    className="size-7 rounded-full transition-colors enabled:active:scale-95"
+                {pastedChunks.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 px-0.5">
+                    {pastedChunks.map((chunk) => (
+                      <div
+                        key={chunk.id}
+                        className="group inline-flex items-center gap-2 rounded-xl border border-border/70 bg-background/60 px-2.5 py-1.5 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewChunk(chunk)}
+                          className="flex items-center gap-2 text-left hover:text-foreground"
+                          title="Click to preview pasted text"
+                        >
+                          <FileText className="size-3.5 shrink-0 text-sky-400" />
+                          <div className="min-w-0">
+                            <p className="max-w-36 truncate font-medium leading-tight">
+                              {chunk.previewTitle}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              TXT · {formatBytesLabel(chunk.content.length)}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPastedChunks((prev) =>
+                              prev.filter((c) => c.id !== chunk.id)
+                            )
+                          }
+                          className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          aria-label="Remove pasted text"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {quotedTexts.length > 0 ? (
+                  <div className="space-y-2 px-1">
+                    {quotedTexts.map((quote, index) => (
+                      <div
+                        key={`${index}-${quote.length}`}
+                        className="flex gap-2"
+                      >
+                        <blockquote className="min-w-0 flex-1 border-l-2 border-muted-foreground/35 py-0.5 pl-3 text-xs leading-relaxed text-muted-foreground">
+                          <p className="line-clamp-4 whitespace-pre-wrap break-words">
+                            {quote}
+                          </p>
+                        </blockquote>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveQuote(index)}
+                          className="mt-0.5 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          aria-label={`Remove quoted text ${index + 1}`}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div
+              className={cn(
+                "rounded-2xl border bg-background px-2.5 py-2 shadow-md transition-colors focus-within:border-ring/50",
+                isDragging ? "border-sky-500/60" : "border-border/80"
+              )}
+            >
+              {isEditingPrompt ? (
+                <div className="mb-1.5 flex items-center justify-between rounded-lg bg-muted/60 px-2.5 py-1 text-[11px] text-muted-foreground">
+                  <span>Editing prompt — submitting creates a new branch</span>
+                  <button
+                    type="button"
+                    onClick={onCancelEdit}
+                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-background hover:text-foreground"
                   >
-                    <ArrowUp className="size-3.5" />
-                  </Button>
-                )}
+                    <X className="size-3" />
+                    <span>Cancel</span>
+                  </button>
+                </div>
+              ) : null}
+
+              {hasUnsupportedImages ? (
+                <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  <span>
+                    Selected model &ldquo;{selectedModel}&rdquo; does not
+                    support images. Remove attached images or switch to a
+                    vision model.
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="flex items-end gap-1">
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={isGenerating}
+                          onClick={() => attachmentInputRef.current?.click()}
+                          aria-label="Attach file or image"
+                          className="mb-0.5 size-7 shrink-0 rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                        >
+                          <Plus className="size-3.5 shrink-0" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent side="top">
+                      {supportsVision
+                        ? "Upload docs or images (Max 512 KB text)"
+                        : "Upload text or code files (Max 512 KB)"}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+
+                <Textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => {
+                    isTypingRecentlyRef.current = true;
+                    if (typingCooldownRef.current) {
+                      clearTimeout(typingCooldownRef.current);
+                    }
+                    typingCooldownRef.current = setTimeout(() => {
+                      isTypingRecentlyRef.current = false;
+                    }, 1500);
+                    autoResizeTextarea(e.target);
+                    onInputChange(e.target.value);
+                  }}
+                  onPaste={handlePaste}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    hasModel
+                      ? `Message ${selectedModel}…`
+                      : "Select or pull a model to begin…"
+                  }
+                  rows={1}
+                  style={{ backgroundColor: "transparent" }}
+                  className="min-h-9 max-h-48 min-w-0 flex-1 resize-none overflow-y-hidden border-0 bg-transparent px-1.5 py-2 text-sm leading-5 shadow-none focus-visible:ring-0"
+                />
+
+                <div className="mb-0.5 flex shrink-0 items-center">
+                  {isGenerating ? (
+                    <StopButton onStop={onStop} />
+                  ) : (
+                    <Button
+                      type="submit"
+                      size="icon-sm"
+                      variant={canSend ? "default" : "secondary"}
+                      disabled={!canSend}
+                      aria-label="Send message"
+                      className="size-7 rounded-full transition-colors enabled:active:scale-95"
+                    >
+                      <ArrowUp className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           </form>

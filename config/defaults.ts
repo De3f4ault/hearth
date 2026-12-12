@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   uiFont: "inter",
   codeFont: "jetbrains-mono",
   sidebarCollapsed: false,
+  sidebarWidth: 268,
   sessionVersion: 0,
   securityBannerDismissed: false,
   showSuggestions: true,

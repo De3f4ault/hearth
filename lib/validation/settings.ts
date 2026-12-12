@@ -24,6 +24,7 @@ export const SETTINGS_SCHEMAS = {
   uiFont: z.enum(["system", "inter", "roboto", "noto-sans"]),
   codeFont: z.enum(["system", "jetbrains-mono", "fira-code"]),
   sidebarCollapsed: z.boolean(),
+  sidebarWidth: z.number().int().min(220).max(420),
   sessionVersion: z.number().int().min(0),
   securityBannerDismissed: z.boolean(),
   showSuggestions: z.boolean(),
@@ -56,6 +57,7 @@ export const patchSettingsSchema = z
     uiFont: SETTINGS_SCHEMAS.uiFont,
     codeFont: SETTINGS_SCHEMAS.codeFont,
     sidebarCollapsed: SETTINGS_SCHEMAS.sidebarCollapsed,
+    sidebarWidth: SETTINGS_SCHEMAS.sidebarWidth,
     securityBannerDismissed: SETTINGS_SCHEMAS.securityBannerDismissed,
     showSuggestions: SETTINGS_SCHEMAS.showSuggestions,
   })
