@@ -1,7 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import { SecurityBanner } from "@/components/auth/security-banner";
 import { CommandPalette } from "@/components/layout/command-palette";
@@ -50,8 +56,9 @@ export function AppShell({
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId>("general");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyAppearanceSettings(settings);
+    document.documentElement.dataset.fontSize = settings.fontSize;
   }, [settings]);
 
   useEffect(() => {
@@ -68,10 +75,6 @@ export function AppShell({
     setSettingsSection(section);
     setSettingsOpen(true);
   }
-
-  useEffect(() => {
-    document.documentElement.dataset.fontSize = settings.fontSize;
-  }, [settings.fontSize]);
 
   useEffect(() => {
     function focusConversationSearch() {

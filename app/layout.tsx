@@ -8,6 +8,7 @@ import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/layout/providers";
 import { SwRegister } from "@/components/layout/sw-register";
 import { APP_NAME } from "@/config/constants";
+import { getAllSettingsForRender } from "@/lib/db/settings";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -32,13 +33,22 @@ export const viewport: Viewport = {
   themeColor: "#000000",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const settings = await getAllSettingsForRender();
+
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      data-color-palette={settings.colorPalette}
+      data-ui-font={settings.uiFont}
+      data-code-font={settings.codeFont}
+      data-font-size={settings.fontSize}
+    >
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <Providers>
           {children}
