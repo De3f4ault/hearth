@@ -679,7 +679,7 @@ export function MessageInput({
 
   return (
     <>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-background via-background/90 to-transparent px-4 pt-6 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-4">
+      <div className="relative z-10 w-full shrink-0 bg-gradient-to-t from-background via-background/90 to-transparent px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-4">
         <div className="pointer-events-auto mx-auto w-full max-w-4xl space-y-2 md:pr-16">
           {!isCheckingHealth && !isOllamaReachable ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
@@ -861,7 +861,7 @@ export function MessageInput({
                 ) : null}
 
                 {quotedTexts.length > 0 ? (
-                  <div className="space-y-2 px-1">
+                  <div className="space-y-1 px-1">
                     {quotedTexts.map((quote, index) => (
                       <div
                         key={`${index}-${quote.length}`}

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
 import { requireSession } from "@/lib/auth/server";
 import { createConversation, listConversations } from "@/lib/db/conversations";
+import { getWorkspace } from "@/lib/db/workspaces";
+import { resolveConversationModel } from "@/lib/workspaces/runtime";
 import { getSetting } from "@/lib/db/settings";
 import { createConversationSchema } from "@/lib/validation/chat";
 
@@ -59,23 +61,33 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const resolvedModel =
-      parsed.data.model ?? (await getSetting("defaultModel"));
-    if (!resolvedModel) {
+    const workspace = parsed.data.workspaceId
+      ? await getWorkspace(parsed.data.workspaceId)
+      : null;
+    if (parsed.data.workspaceId && !workspace) {
       return apiFail(
         {
-          code: "VALIDATION_ERROR",
-          message:
-            "A model is required to create a conversation (no model provided and no defaultModel configured).",
+          code: "NOT_FOUND",
+          message: `Workspace "${parsed.data.workspaceId}" not found`,
         },
-        400
+        404
       );
+    }
+
+    const modelResolution = await resolveConversationModel(
+      parsed.data.model,
+      workspace?.defaultModel,
+      () => getSetting("defaultModel")
+    );
+    if (!modelResolution.ok) {
+      return apiFail(modelResolution.error, modelResolution.status);
     }
 
     const conversation = await createConversation({
       title: parsed.data.title,
-      model: resolvedModel,
+      model: modelResolution.model,
       systemPrompt: parsed.data.systemPrompt,
+      workspaceId: parsed.data.workspaceId,
       parameters: parsed.data.parameters,
     });
 

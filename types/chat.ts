@@ -27,6 +27,7 @@ export interface SerializedConversation {
   titleSource: TitleSource;
   model: string;
   systemPrompt: string | null;
+  workspaceId: string | null;
   parameters: ConversationParameters | null;
   activeLeafId: string | null;
   draftText: string | null;

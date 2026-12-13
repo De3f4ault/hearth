@@ -447,7 +447,7 @@ export const MessageList = memo(function MessageList({
         onMouseUp={updateSelectionAction}
         onTouchEnd={updateSelectionAction}
         onKeyUp={updateSelectionAction}
-        className="flex-1 overflow-y-auto px-4 pt-6 pb-36"
+        className="flex-1 overflow-y-auto px-4 pt-6 pb-6"
       >
         <div
           ref={contentStackRef}

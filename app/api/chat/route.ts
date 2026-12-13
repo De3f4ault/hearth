@@ -21,7 +21,8 @@ import {
   extractMessageParts,
   stripReasoningFromMessages,
 } from "@/lib/ai/stream";
-import { getConversation } from "@/lib/db/conversations";
+import { getConversationForChat } from "@/lib/db/conversations";
+import { composeSystemPrompt } from "@/lib/workspaces/runtime";
 import { analyzeTurn } from "@/lib/chapters/analyze";
 import { maybeCloseChapter } from "@/lib/chapters/close";
 import {
@@ -108,13 +109,13 @@ export async function POST(req: NextRequest) {
     )
   );
 
-  const [conversation, settings, baseUrl] = await Promise.all([
-    getConversation(conversationId),
+  const [chatContext, settings, baseUrl] = await Promise.all([
+    getConversationForChat(conversationId),
     getAllSettings(),
     getOllamaBaseUrl(),
   ]);
 
-  if (!conversation) {
+  if (!chatContext) {
     return apiFail(
       {
         code: "NOT_FOUND",
@@ -124,6 +125,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const { conversation, workspaceInstructions } = chatContext;
   const modelId = parsed.data.model ?? conversation.model;
   const params = mergeModelParams(
     settings,
@@ -320,7 +322,10 @@ export async function POST(req: NextRequest) {
 
     const result = streamText({
       model: languageModel,
-      system: conversation.systemPrompt ?? undefined,
+      system: composeSystemPrompt(
+        workspaceInstructions,
+        conversation.systemPrompt
+      ),
       messages: promptMessages,
       temperature: params.temperature,
       topP: params.topP,

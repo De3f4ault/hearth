@@ -39,6 +39,7 @@ import type {
   SerializedMessage,
 } from "@/types/chat";
 import type { SerializedModel } from "@/types/ollama";
+import type { SerializedWorkspace } from "@/lib/db/workspaces";
 import { FilePreviewPanel } from "./file-preview-panel";
 import type { MessageDisplayMeta } from "./message-bubble";
 import { MessageInput } from "./message-input";
@@ -51,6 +52,7 @@ interface ChatPanelProps {
   initialMessageMeta?: Record<string, MessageDisplayMeta>;
   defaultModel: string | null;
   initialModels: SerializedModel[];
+  initialWorkspace?: SerializedWorkspace | null;
 }
 
 interface EditingTarget {
@@ -66,6 +68,7 @@ export function ChatPanel({
   initialMessageMeta = {},
   defaultModel,
   initialModels,
+  initialWorkspace = null,
 }: ChatPanelProps) {
   const router = useRouter();
   const { mutateConversations } = useConversations();
@@ -92,7 +95,12 @@ export function ChatPanel({
     null
   );
   const [selectedModel, setSelectedModel] = useState<string>(
-    () => conversation?.model ?? defaultModel ?? initialModels[0]?.name ?? ""
+    () =>
+      conversation?.model ??
+      initialWorkspace?.defaultModel ??
+      defaultModel ??
+      initialModels[0]?.name ??
+      ""
   );
   const userPickedModelRef = useRef(false);
   const [thinkEnabled, setThinkEnabled] = useState(true);
@@ -140,11 +148,21 @@ export function ChatPanel({
         ? savedLast
         : null;
     const nextDefault =
-      validSaved ?? settings.defaultModel ?? availableModels[0]?.name ?? "";
+      initialWorkspace?.defaultModel ??
+      validSaved ??
+      settings.defaultModel ??
+      availableModels[0]?.name ??
+      "";
     if (nextDefault && nextDefault !== selectedModel) {
       setSelectedModel(nextDefault);
     }
-  }, [conversation, settings.defaultModel, availableModels, selectedModel]);
+  }, [
+    conversation,
+    initialWorkspace?.defaultModel,
+    settings.defaultModel,
+    availableModels,
+    selectedModel,
+  ]);
 
   useEffect(() => {
     setEntrySelectedModel(entryKeyRef.current, selectedModel);
@@ -313,6 +331,9 @@ export function ChatPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             model: selectedModel,
+            ...(initialWorkspace
+              ? { workspaceId: initialWorkspace.id }
+              : {}),
             ...(convNumCtx !== undefined
               ? { parameters: { numCtx: convNumCtx } }
               : {}),

@@ -39,12 +39,23 @@ enum ConceptRelation {
   sibling_topic
 }
 
+model Workspace {
+  id            String         @id @default(cuid())
+  name          String
+  defaultModel  String?
+  instructions  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  conversations Conversation[]
+}
+
 model Conversation {
   id            String      @id @default(cuid())
   title         String      @default("New Chat")
   titleSource   TitleSource @default(AUTO)
   model         String
   systemPrompt  String?
+  workspaceId   String?
   parameters    String?     // JSON-encoded partial overrides (temperature, topP, etc.)
   activeLeafId  String?     // Currently selected leaf Message.id in the branch tree
   draftText     String?
@@ -53,6 +64,7 @@ model Conversation {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
+  workspace     Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   messages      Message[]
   chapters      Chapter[]
   concepts      Concept[]
@@ -60,6 +72,7 @@ model Conversation {
   @@index([updatedAt(sort: Desc)])
   @@index([lastMessageAt(sort: Desc)])
   @@index([isPinned(sort: Desc), lastMessageAt(sort: Desc)])
+  @@index([workspaceId])
 }
 
 // Convention: Conversation.updatedAt must be explicitly touched in lib/db/messages.ts

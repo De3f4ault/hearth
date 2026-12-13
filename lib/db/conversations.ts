@@ -24,6 +24,7 @@ export function serializeConversation(
     titleSource: row.titleSource,
     model: row.model,
     systemPrompt: row.systemPrompt,
+    workspaceId: row.workspaceId,
     parameters: parseConversationParameters(row.parameters),
     activeLeafId: row.activeLeafId ?? null,
     draftText: row.draftText ?? null,
@@ -143,6 +144,22 @@ export async function getConversationActivePathMeta(id: string): Promise<{
   };
 }
 
+export async function getConversationForChat(id: string): Promise<{
+  conversation: SerializedConversation;
+  workspaceInstructions: string | null;
+} | null> {
+  const row = await prisma.conversation.findUnique({
+    where: { id },
+    include: { workspace: { select: { instructions: true } } },
+  });
+  if (!row) return null;
+
+  return {
+    conversation: serializeConversation(row),
+    workspaceInstructions: row.workspace?.instructions ?? null,
+  };
+}
+
 export async function getConversation(
   id: string
 ): Promise<SerializedConversation | null> {
@@ -224,6 +241,7 @@ export async function createConversation(input: {
   title?: string;
   model: string;
   systemPrompt?: string | null;
+  workspaceId?: string | null;
   parameters?: ConversationParameters | null;
 }): Promise<SerializedConversation> {
   const row = await prisma.conversation.create({
@@ -232,6 +250,7 @@ export async function createConversation(input: {
       titleSource: input.title ? "USER" : "AUTO",
       model: input.model,
       systemPrompt: input.systemPrompt ?? null,
+      workspaceId: input.workspaceId ?? null,
       parameters:
         input.parameters !== undefined && input.parameters !== null
           ? JSON.stringify(input.parameters)
@@ -285,6 +304,9 @@ export async function updateConversation(
       ...(input.model !== undefined && { model: input.model }),
       ...(input.systemPrompt !== undefined && {
         systemPrompt: input.systemPrompt,
+      }),
+      ...(input.workspaceId !== undefined && {
+        workspaceId: input.workspaceId,
       }),
       ...(input.parameters !== undefined && {
         parameters:

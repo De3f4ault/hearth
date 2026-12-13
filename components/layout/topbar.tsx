@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  Check,
   Loader2,
   Menu,
   Monitor,
@@ -15,7 +16,7 @@ import {
   Sun,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { useActiveGenerations } from "@/components/providers/active-generations-provider";
@@ -25,6 +26,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -37,6 +40,9 @@ import { useConversations } from "@/hooks/use-conversations";
 import { useMounted } from "@/hooks/use-mounted";
 import { useOllamaHealth } from "@/hooks/use-ollama-health";
 import { useSettings } from "@/hooks/use-settings";
+import { useWorkspaces } from "@/hooks/use-workspaces";
+import type { ApiResponse } from "@/types/api";
+import type { SerializedConversation } from "@/types/chat";
 
 interface TopbarProps {
   sidebarCollapsed: boolean;
@@ -54,8 +60,11 @@ export function Topbar({
   title,
 }: TopbarProps) {
   const mounted = useMounted();
+  const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { conversations, mutateConversations } = useConversations();
+  const { workspaces } = useWorkspaces();
   const { requestAiRename, isAiRenamingConversation } = useActiveGenerations();
   const { health, isReachable, isChecking, recheck } = useOllamaHealth();
   const { theme, setTheme } = useTheme();
@@ -64,6 +73,9 @@ export function Topbar({
   const activeChatId = pathname.startsWith("/chat/")
     ? pathname.slice("/chat/".length)
     : null;
+  const activeConversation = activeChatId
+    ? conversations.find((conversation) => conversation.id === activeChatId)
+    : undefined;
   const resolvedTitle =
     title ??
     (activeChatId
@@ -111,6 +123,57 @@ export function Topbar({
     if (!res.ok) {
       setTheme(prev);
       toast.error(res.error);
+    }
+  }
+
+  async function moveConversation(workspaceId: string | null) {
+    if (!activeChatId || activeConversation?.workspaceId === workspaceId) return;
+
+    await mutateConversations(
+      (prev) =>
+        prev?.map((conversation) =>
+          conversation.id === activeChatId
+            ? { ...conversation, workspaceId }
+            : conversation
+        ),
+      { revalidate: false }
+    );
+
+    try {
+      const res = await fetch(`/api/conversations/${activeChatId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId }),
+      });
+      const body = (await res.json()) as ApiResponse<{
+        conversation: SerializedConversation;
+      }>;
+      if (!res.ok || !body.ok) {
+        throw new Error(
+          !body.ok ? body.error.message : `HTTP ${res.status}`
+        );
+      }
+
+      const params = new URLSearchParams(searchParams.toString());
+      if (workspaceId) {
+        params.set("workspace", workspaceId);
+      } else {
+        params.delete("workspace");
+      }
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+      toast.success(
+        workspaceId
+          ? "Conversation moved to workspace."
+          : "Conversation moved to All chats."
+      );
+    } catch (error) {
+      await mutateConversations();
+      toast.error(
+        error instanceof Error ? error.message : "Failed to move conversation."
+      );
     }
   }
 
@@ -203,6 +266,29 @@ export function Topbar({
                   )}
                   Rename with AI
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Move to workspace</DropdownMenuLabel>
+                <DropdownMenuItem
+                  onClick={() => void moveConversation(null)}
+                  disabled={!activeConversation?.workspaceId}
+                >
+                  All chats
+                  {!activeConversation?.workspaceId ? (
+                    <Check className="ml-auto size-3.5" />
+                  ) : null}
+                </DropdownMenuItem>
+                {workspaces.map((workspace) => (
+                  <DropdownMenuItem
+                    key={workspace.id}
+                    onClick={() => void moveConversation(workspace.id)}
+                    disabled={activeConversation?.workspaceId === workspace.id}
+                  >
+                    {workspace.name}
+                    {activeConversation?.workspaceId === workspace.id ? (
+                      <Check className="ml-auto size-3.5" />
+                    ) : null}
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (

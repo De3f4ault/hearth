@@ -8,15 +8,17 @@ import { cn } from "@/lib/utils";
 interface NewConversationButtonProps {
   onClick?: () => void;
   className?: string;
+  href?: string;
 }
 
 export function NewConversationButton({
   onClick,
   className,
+  href = "/chat",
 }: NewConversationButtonProps) {
   return (
     <Link
-      href="/chat"
+      href={href}
       onClick={onClick}
       className={cn(
         buttonVariants({ variant: "secondary", size: "default" }),

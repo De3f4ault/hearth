@@ -179,6 +179,7 @@ interface ConversationItemProps {
   isActive: boolean;
   searchSnippet?: string;
   onNavigate?: () => void;
+  workspaceFilterId?: string | null;
 }
 
 /**
@@ -197,6 +198,7 @@ export function ConversationItem({
   isActive,
   searchSnippet,
   onNavigate,
+  workspaceFilterId,
 }: ConversationItemProps) {
   const router = useRouter();
   const { mutateConversations } = useConversations();
@@ -457,6 +459,9 @@ export function ConversationItem({
   }
 
   const isStreaming = conversation.hasStreamingMessage;
+  const conversationHref = workspaceFilterId
+    ? `/chat/${conversation.id}?workspace=${encodeURIComponent(workspaceFilterId)}`
+    : `/chat/${conversation.id}`;
 
   useEffect(() => {
     const viewport = titleViewportRef.current;
@@ -476,22 +481,6 @@ export function ConversationItem({
   }, [conversation.title]);
 
   // ---- render ----
-  if (isEditing) {
-    return (
-      <div className="px-1">
-        <Input
-          autoFocus
-          value={draftTitle}
-          onChange={(e) => setDraftTitle(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
-          className="h-8 text-sm"
-          aria-label="Rename conversation"
-        />
-      </div>
-    );
-  }
-
   return (
     <>
     <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -499,23 +488,38 @@ export function ConversationItem({
         render={
           <div
             className={cn(
-              "group relative flex items-center rounded-lg transition-colors before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary before:content-['']",
-              isActive
+              "group relative flex items-center rounded-lg transition-colors",
+              !isEditing &&
+                "before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary before:content-['']",
+              isEditing
+                ? "px-1"
+                : isActive
                 ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs before:opacity-100"
                 : "text-sidebar-foreground/80 before:opacity-0 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
             )}
           />
         }
       >
-        <Tooltip
-          onOpenChange={(open) => {
-            if (open) setPreviewRequested(true);
-          }}
-        >
+        {isEditing ? (
+          <Input
+            autoFocus
+            value={draftTitle}
+            onChange={(e) => setDraftTitle(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            className="h-8 text-sm"
+            aria-label="Rename conversation"
+          />
+        ) : (
+          <Tooltip
+            onOpenChange={(open) => {
+              if (open) setPreviewRequested(true);
+            }}
+          >
           <TooltipTrigger
             render={
               <Link
-                href={`/chat/${conversation.id}`}
+                href={conversationHref}
                 prefetch={shouldPrefetch ? true : false}
                 onMouseEnter={() => setShouldPrefetch(true)}
                 onFocus={() => setShouldPrefetch(true)}
@@ -582,7 +586,8 @@ export function ConversationItem({
               isStreaming={isStreaming}
             />
           </TooltipContent>
-        </Tooltip>
+          </Tooltip>
+        )}
 
       </ContextMenuTrigger>
       <ContextMenuContent>

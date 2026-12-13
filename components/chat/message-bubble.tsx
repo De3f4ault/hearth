@@ -46,6 +46,45 @@ import { ThinkingBlock } from "./thinking-block";
 
 const STALE_STREAMING_MS = 60_000;
 
+type PromptDisplaySegment =
+  | { kind: "text"; content: string }
+  | { kind: "quote"; content: string };
+
+function getPromptDisplaySegments(promptText: string): PromptDisplaySegment[] {
+  const segments: PromptDisplaySegment[] = [];
+  let lines: string[] = [];
+  let currentIsQuote: boolean | null = null;
+
+  function flushLines() {
+    if (lines.length === 0 || currentIsQuote === null) return;
+    const content = lines.join("\n");
+    segments.push(
+      currentIsQuote
+        ? {
+            kind: "quote",
+            content: content
+              .split("\n")
+              .map((line) => line.replace(/^> ?/, ""))
+              .join("\n"),
+          }
+        : { kind: "text", content }
+    );
+    lines = [];
+  }
+
+  for (const line of promptText.split("\n")) {
+    const isQuote = /^> ?/.test(line);
+    if (currentIsQuote !== null && isQuote !== currentIsQuote) {
+      flushLines();
+    }
+    currentIsQuote = isQuote;
+    lines.push(line);
+  }
+  flushLines();
+
+  return segments;
+}
+
 export interface MessageDisplayMeta extends ChatMessageMetadata {
   updatedAt?: string;
 }
@@ -192,6 +231,7 @@ function MessageBubbleInner({
     );
 
     const { attachments, promptText } = parseUserMessageAttachments(text);
+    const promptSegments = getPromptDisplaySegments(promptText);
     const hasAttachments = imageParts.length > 0 || attachments.length > 0;
     const isLongPrompt =
       promptText.length > 280 || promptText.split("\n").length > 4;
@@ -276,7 +316,20 @@ function MessageBubbleInner({
                   isLongPrompt && !isPromptExpanded && "line-clamp-4 pr-6"
                 )}
               >
-                {promptText}
+                {promptSegments.map((segment, segmentIndex) =>
+                  segment.kind === "quote" ? (
+                    <blockquote
+                      key={`quote-${segmentIndex}`}
+                      className="my-1 border-l-2 border-muted-foreground/40 pl-3 text-foreground/90"
+                    >
+                      {segment.content}
+                    </blockquote>
+                  ) : (
+                    <span key={`text-${segmentIndex}`}>
+                      {segment.content}
+                    </span>
+                  )
+                )}
               </div>
               {isLongPrompt ? (
                 <button

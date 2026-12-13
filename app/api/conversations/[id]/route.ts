@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/api-response";
 import { requireSession } from "@/lib/auth/server";
+import { getWorkspace } from "@/lib/db/workspaces";
 import {
   deleteConversation,
   getConversationWithMessages,
@@ -76,6 +77,18 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   }
 
   try {
+    if (parsed.data.workspaceId) {
+      const workspace = await getWorkspace(parsed.data.workspaceId);
+      if (!workspace) {
+        return apiFail(
+          {
+            code: "NOT_FOUND",
+            message: `Workspace "${parsed.data.workspaceId}" not found`,
+          },
+          404
+        );
+      }
+    }
     const conversation = await updateConversation(id, parsed.data);
     if (!conversation) {
       return apiFail(

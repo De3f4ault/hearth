@@ -103,6 +103,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
           titleSource: "USER",
           model: source.model,
           systemPrompt: source.systemPrompt,
+          workspaceId: source.workspaceId,
           parameters: source.parameters,
           lastMessageAt: new Date(),
         },

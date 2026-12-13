@@ -17,6 +17,7 @@ export const createConversationSchema = z
     title: z.string().trim().min(1).max(200).optional(),
     model: z.string().trim().min(1).max(256).optional(),
     systemPrompt: z.string().max(32000).nullable().optional(),
+    workspaceId: z.string().trim().min(1).nullable().optional(),
     parameters: conversationParametersSchema.nullable().optional(),
   })
   .strict();
@@ -27,6 +28,7 @@ export const updateConversationSchema = z
     titleSource: z.enum(["AUTO", "USER"]),
     model: z.string().trim().min(1).max(256),
     systemPrompt: z.string().max(32000).nullable(),
+    workspaceId: z.string().trim().min(1).nullable(),
     parameters: conversationParametersSchema.nullable(),
     activeLeafId: z.string().trim().min(1).nullable(),
     isPinned: z.boolean(),
