@@ -1,26 +1,17 @@
 "use client";
 
 import useSWR from "swr";
+import { fetchApiData } from "@/lib/api-client";
 import type { SerializedWorkspace } from "@/lib/db/workspaces";
-import type { ApiResponse } from "@/types/api";
 
 const WORKSPACES_KEY = "/api/workspaces";
 
 async function fetchWorkspaces(url: string): Promise<SerializedWorkspace[]> {
-  const res = await fetch(url, { cache: "no-store" });
-  const body = (await res.json()) as ApiResponse<{
-    workspaces: SerializedWorkspace[];
-  }>;
-
-  if (!res.ok || !body.ok) {
-    throw new Error(
-      !body.ok
-        ? body.error.message
-        : `Failed to fetch workspaces (HTTP ${res.status})`
-    );
-  }
-
-  return body.data.workspaces;
+  const data = await fetchApiData<{ workspaces: SerializedWorkspace[] }>(
+    url,
+    "Failed to fetch workspaces"
+  );
+  return data.workspaces;
 }
 
 export function useWorkspaces() {

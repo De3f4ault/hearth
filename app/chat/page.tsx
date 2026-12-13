@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ChatPanel } from "@/components/chat/chat-panel";
+import { requirePageSession } from "@/lib/auth/server";
 import { listCachedModels } from "@/lib/db/models";
 import { getSetting } from "@/lib/db/settings";
 import { getWorkspace } from "@/lib/db/workspaces";
@@ -11,6 +12,8 @@ export default async function NewChatPage({
 }: {
   searchParams: Promise<{ workspace?: string }>;
 }) {
+  await requirePageSession();
+
   const { workspace: workspaceId } = await searchParams;
   const [defaultModel, cachedModels, initialWorkspace] = await Promise.all([
     getSetting("defaultModel"),

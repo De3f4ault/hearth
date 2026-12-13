@@ -19,6 +19,7 @@ import { useModels } from "@/hooks/use-models";
 import { useOllamaHealth } from "@/hooks/use-ollama-health";
 import { useSettings } from "@/hooks/use-settings";
 import { extractMessageParts } from "@/lib/ai/stream";
+import { authFetch } from "@/lib/api-client";
 import { toUiMessagesAndMeta } from "@/lib/chat/hydrate";
 import type { PreviewAttachment } from "@/lib/chat/attached-files";
 import {
@@ -215,7 +216,7 @@ export function ChatPanel({
       ? `/api/conversations/${chapterConvId}/chapters`
       : null,
     async (url: string) => {
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await authFetch(url, { cache: "no-store" });
       if (!res.ok) return [];
       const body = (await res.json()) as ApiResponse<{
         chapters: SerializedChapter[];
@@ -233,7 +234,7 @@ export function ChatPanel({
       ? `/api/conversations/${chapterConvId}/concepts`
       : null,
     async (url: string) => {
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await authFetch(url, { cache: "no-store" });
       if (!res.ok) return [];
       const body = (await res.json()) as ApiResponse<{
         nodes: SerializedConceptNode[];

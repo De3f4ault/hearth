@@ -2,6 +2,7 @@
 
 import useSWR from "swr";
 import { DEFAULT_SETTINGS } from "@/config/defaults";
+import { fetchApiData } from "@/lib/api-client";
 import type {
   PatchSettingsInput,
   SettingsMap,
@@ -19,12 +20,11 @@ interface SettingsPayload {
 }
 
 async function fetchSettings(url: string): Promise<SettingsMap> {
-  const res = await fetch(url, { cache: "no-store" });
-  const body = (await res.json()) as ApiResponse<SettingsPayload>;
-  if (!res.ok || !body.ok) {
-    throw new Error(!body.ok ? body.error.message : "Failed to load settings");
-  }
-  return body.data.settings;
+  const data = await fetchApiData<SettingsPayload>(
+    url,
+    "Failed to load settings"
+  );
+  return data.settings;
 }
 
 export type UpdateSettingsResult =

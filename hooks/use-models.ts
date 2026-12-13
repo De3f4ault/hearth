@@ -1,7 +1,7 @@
 "use client";
 
 import useSWR from "swr";
-import type { ApiResponse } from "@/types/api";
+import { fetchApiData } from "@/lib/api-client";
 import type { SerializedModel } from "@/types/ollama";
 
 const MODELS_KEY = "/api/models";
@@ -13,18 +13,8 @@ interface ModelsPayload {
 }
 
 async function fetchModels(url: string): Promise<SerializedModel[]> {
-  const res = await fetch(url, { cache: "no-store" });
-  const body = (await res.json()) as ApiResponse<ModelsPayload>;
-
-  if (!res.ok || !body.ok) {
-    throw new Error(
-      !body.ok
-        ? body.error.message
-        : `Failed to fetch models (HTTP ${res.status})`
-    );
-  }
-
-  return body.data.models;
+  const data = await fetchApiData<ModelsPayload>(url, "Failed to fetch models");
+  return data.models;
 }
 
 export function useModels(

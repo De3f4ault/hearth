@@ -49,20 +49,15 @@ import type {
   SerializedMessage,
 } from "@/types/chat";
 import { HighlightedSnippet } from "./highlighted-snippet";
+import { fetchApiData } from "@/lib/api-client";
 
 async function fetchConversationPreview(
   url: string
 ): Promise<ConversationPreviewMap> {
-  const response = await fetch(url, { cache: "no-store" });
-  const body = (await response.json()) as ApiResponse<ConversationPreviewMap>;
-  if (!response.ok || !body.ok) {
-    throw new Error(
-      !body.ok
-        ? body.error.message
-        : `Failed to load conversation preview (HTTP ${response.status})`
-    );
-  }
-  return body.data;
+  return fetchApiData<ConversationPreviewMap>(
+    url,
+    "Failed to load conversation preview"
+  );
 }
 
 function getPreviewPointTitle(point: ConversationPreviewPoint): string {

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ChatPanel } from "@/components/chat/chat-panel";
+import { requirePageSession } from "@/lib/auth/server";
 import { toUiMessagesAndMeta } from "@/lib/chat/hydrate";
 import { getConversationWithMessages } from "@/lib/db/conversations";
 import { listCachedModels } from "@/lib/db/models";
@@ -12,6 +13,8 @@ export default async function ConversationPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requirePageSession();
+
   const { id } = await params;
 
   const [data, defaultModel, cachedModels] = await Promise.all([

@@ -20,6 +20,7 @@ import {
   extractMessageParts,
   stripReasoningFromMessages,
 } from "@/lib/ai/stream";
+import { authFetch, isAuthRedirectPending } from "@/lib/api-client";
 import type { TitleSource } from "@/lib/generated/prisma/enums";
 import type { ApiResponse } from "@/types/api";
 import type { SerializedConversation, SerializedMessage } from "@/types/chat";
@@ -343,6 +344,7 @@ export function ActiveGenerationsProvider({
 
       const transport = new DefaultChatTransport({
         api: "/api/chat",
+        fetch: authFetch,
         prepareSendMessagesRequest: ({
           id,
           messages,
@@ -365,7 +367,7 @@ export function ActiveGenerationsProvider({
         messages: initialMessages,
         transport,
         onError: (err) => {
-          if (isPageUnloadingRef.current) return;
+          if (isPageUnloadingRef.current || isAuthRedirectPending()) return;
           toast.error(err.message || "Failed to generate response");
           recomputeActiveCount();
         },

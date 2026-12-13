@@ -2,7 +2,7 @@
 
 import useSWR from "swr";
 import type { RunningModelInfo } from "@/app/api/models/running/route";
-import type { ApiResponse } from "@/types/api";
+import { fetchApiData } from "@/lib/api-client";
 
 export interface RunningModelsSnapshot {
   models: RunningModelInfo[];
@@ -19,14 +19,10 @@ const EMPTY_SNAPSHOT: RunningModelsSnapshot = {
 };
 
 async function fetchRunningModels(url: string): Promise<RunningModelsSnapshot> {
-  const res = await fetch(url, { cache: "no-store" });
-  const body = (await res.json()) as ApiResponse<RunningModelsSnapshot>;
-  if (!res.ok || !body.ok) {
-    throw new Error(
-      !body.ok ? body.error.message : "Failed to inspect running models"
-    );
-  }
-  return body.data;
+  return fetchApiData<RunningModelsSnapshot>(
+    url,
+    "Failed to inspect running models"
+  );
 }
 
 export function useRunningModels() {

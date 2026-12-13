@@ -1,7 +1,7 @@
 "use client";
 
 import useSWR from "swr";
-import type { ApiResponse } from "@/types/api";
+import { fetchApiData } from "@/lib/api-client";
 
 export interface ProviderUsageRow {
   provider: string;
@@ -25,12 +25,7 @@ interface UsagePayload {
 }
 
 async function fetchUsage(url: string): Promise<UsagePayload> {
-  const res = await fetch(url);
-  const body = (await res.json()) as ApiResponse<UsagePayload>;
-  if (!res.ok || !body.ok) {
-    throw new Error(!body.ok ? body.error.message : "Failed to load usage");
-  }
-  return body.data;
+  return fetchApiData<UsagePayload>(url, "Failed to load usage");
 }
 
 export function useProviderUsage() {
