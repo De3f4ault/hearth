@@ -24,6 +24,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -37,7 +38,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { PreviewAttachment } from "@/lib/chat/attached-files";
+import type {
+  AttachedImagePreview,
+  PreviewAttachment,
+} from "@/lib/chat/attached-files";
 import { clearDraft, getDraft, setDraft } from "@/lib/chat/qol-storage";
 import { cn } from "@/lib/utils";
 import type { ApiResponse } from "@/types/api";
@@ -170,6 +174,66 @@ function getExtension(filename: string): string {
   return parts.length > 1 ? parts[parts.length - 1] : "";
 }
 
+const IMAGE_FILE_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "svg",
+  "avif",
+  "heic",
+  "heif",
+]);
+
+const EXT_TO_IMAGE_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+
+function isImageFile(file: File): boolean {
+  if (file.type.startsWith("image/")) return true;
+  return IMAGE_FILE_EXTENSIONS.has(getExtension(file.name));
+}
+
+function resolveImageMediaType(file: File): string {
+  if (file.type.startsWith("image/")) return file.type;
+  return EXT_TO_IMAGE_MIME[getExtension(file.name)] ?? "image/png";
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error(`Failed to read "${file.name}"`));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error(`Failed to read "${file.name}"`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function readFileAsText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error(`Failed to read "${file.name}"`));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error(`Failed to read "${file.name}"`));
+    reader.readAsText(file);
+  });
+}
+
 function isSupportedTextFile(file: File): boolean {
   if (file.type.startsWith("text/") || file.type === "application/json") {
     return true;
@@ -228,6 +292,7 @@ interface MessageInputProps {
   isEditingPrompt?: boolean;
   onCancelEdit?: () => void;
   onOpenFilePreview?: (file: PreviewAttachment) => void;
+  onOpenImageLightbox?: (images: AttachedImagePreview[], index: number) => void;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -261,6 +326,7 @@ export function MessageInput({
   isEditingPrompt = false,
   onCancelEdit,
   onOpenFilePreview,
+  onOpenImageLightbox,
   textareaRef: externalTextareaRef,
 }: MessageInputProps) {
   const [pastedChunks, setPastedChunks] = useState<PastedChunk[]>([]);
@@ -466,10 +532,8 @@ export function MessageInput({
     estimatedTokens > effectiveNumCtx * 0.8 &&
     dismissedCtxSignature !== ctxSignature;
 
-  function processImageFiles(files: FileList | File[]) {
-    const imageFiles = Array.from(files).filter((file) =>
-      file.type.startsWith("image/")
-    );
+  function processImageFiles(files: File[]) {
+    const imageFiles = files.filter(isImageFile);
     if (imageFiles.length === 0) return;
 
     if (!supportsVision) {
@@ -479,29 +543,31 @@ export function MessageInput({
       return;
     }
 
-    for (const file of imageFiles) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result !== "string") return;
-        const dataUrl = reader.result;
-        setAttachedImages((prev) => [
-          ...prev,
-          {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            filename: file.name || "image.png",
-            mediaType: file.type,
-            url: dataUrl,
-          },
-        ]);
-      };
-      reader.readAsDataURL(file);
-    }
+    void Promise.allSettled(
+      imageFiles.map(async (file) => ({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        filename: file.name || "image.png",
+        mediaType: resolveImageMediaType(file),
+        url: await readFileAsDataUrl(file),
+      }))
+    ).then((results) => {
+      const loaded: AttachedImage[] = [];
+      results.forEach((result, idx) => {
+        if (result.status === "fulfilled") {
+          loaded.push(result.value);
+        } else {
+          toast.error(`Failed to read "${imageFiles[idx]?.name ?? "image"}".`);
+        }
+      });
+      if (loaded.length > 0) {
+        setAttachedImages((prev) => [...prev, ...loaded]);
+      }
+    });
   }
 
-  function processTextFiles(files: FileList | File[]) {
-    const candidates = Array.from(files).filter(
-      (file) => !file.type.startsWith("image/")
-    );
+  function processTextFiles(files: File[]) {
+    const candidates = files.filter((file) => !isImageFile(file));
+    const accepted: File[] = [];
     for (const file of candidates) {
       if (!isSupportedTextFile(file)) {
         toast.error(`Unsupported file type: ${file.name}`);
@@ -511,29 +577,41 @@ export function MessageInput({
         toast.error(`"${file.name}" exceeds the 512 KB text upload limit.`);
         continue;
       }
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result !== "string") return;
-        const content = reader.result;
-        if (content.includes("\u0000")) {
-          toast.error(`"${file.name}" appears to be a binary file.`);
-          return;
-        }
-        const ext = getExtension(file.name);
-        setAttachedFiles((prev) => [
-          ...prev,
-          {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            filename: file.name,
-            extension: ext,
-            sizeBytes: file.size,
-            content,
-          },
-        ]);
-      };
-      reader.readAsText(file);
+      accepted.push(file);
     }
+    if (accepted.length === 0) return;
+
+    void Promise.allSettled(
+      accepted.map(async (file) => {
+        const content = await readFileAsText(file);
+        if (content.includes("\u0000")) {
+          throw new Error(`"${file.name}" appears to be a binary file.`);
+        }
+        return {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          filename: file.name,
+          extension: getExtension(file.name),
+          sizeBytes: file.size,
+          content,
+        };
+      })
+    ).then((results) => {
+      const loaded: AttachedTextFile[] = [];
+      results.forEach((result, idx) => {
+        if (result.status === "fulfilled") {
+          loaded.push(result.value);
+        } else {
+          const msg =
+            result.reason instanceof Error
+              ? result.reason.message
+              : `Failed to read "${accepted[idx]?.name ?? "file"}".`;
+          toast.error(msg);
+        }
+      });
+      if (loaded.length > 0) {
+        setAttachedFiles((prev) => [...prev, ...loaded]);
+      }
+    });
   }
 
   function submitComposed() {
@@ -645,15 +723,19 @@ export function MessageInput({
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files?.length) {
-      processImageFiles(e.dataTransfer.files);
-      processTextFiles(e.dataTransfer.files);
+      const selectedFiles = Array.from(e.dataTransfer.files);
+      processImageFiles(selectedFiles);
+      processTextFiles(selectedFiles);
     }
   }
 
   function handleAttachmentInputChange(e: ChangeEvent<HTMLInputElement>) {
     if (e.target.files?.length) {
-      processImageFiles(e.target.files);
-      processTextFiles(e.target.files);
+      const selectedFiles = Array.from(e.target.files);
+      e.target.value = "";
+      processImageFiles(selectedFiles);
+      processTextFiles(selectedFiles);
+      return;
     }
     e.target.value = "";
   }
@@ -664,12 +746,33 @@ export function MessageInput({
       onCancelEdit();
       return;
     }
-    if (
-      e.key === "Enter" &&
-      !e.shiftKey &&
-      (e.metaKey || e.ctrlKey || (!e.metaKey && !e.ctrlKey)) &&
-      !e.nativeEvent.isComposing
-    ) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) {
+      return;
+    }
+    if (e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? input.length;
+      const end = el.selectionEnd ?? input.length;
+      const nextValue = `${input.slice(0, start)}\n${input.slice(end)}`;
+      onInputChange(nextValue);
+      requestAnimationFrame(() => {
+        const target = textareaRef.current;
+        if (!target) return;
+        const caret = start + 1;
+        target.selectionStart = caret;
+        target.selectionEnd = caret;
+        autoResizeTextarea(target);
+      });
+      return;
+    }
+    const isCoarsePointer =
+      typeof window !== "undefined" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    if (isCoarsePointer) {
+      return;
+    }
+    if (!e.shiftKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       clearDraft(conversationId);
       clearDraft(null);
@@ -737,36 +840,57 @@ export function MessageInput({
                 className="flex flex-col gap-2 rounded-2xl border border-border/70 bg-muted/20 p-2.5"
               >
                 {attachedImages.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 px-0.5">
-                    {attachedImages.map((img) => (
-                      <div
-                        key={img.id}
-                        className="animate-in fade-in-0 zoom-in-95 duration-150 group/image relative flex w-20 shrink-0 flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 p-1.5"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={img.url}
-                          alt={img.filename}
-                          className="size-16 rounded-lg object-cover"
-                        />
-                        <span className="w-full truncate px-0.5 text-[10px] font-medium">
-                          {img.filename}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAttachedImages((prev) =>
-                              prev.filter((item) => item.id !== img.id)
-                            )
-                          }
-                          className="absolute top-2 right-2 rounded-full bg-background/85 p-1 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-foreground group-hover/image:opacity-100 focus:opacity-100"
-                          aria-label={`Remove ${img.filename}`}
+                  <ScrollArea className="w-full">
+                    <div className="flex w-max flex-nowrap gap-2 px-0.5 pb-2">
+                      {attachedImages.map((img, idx) => (
+                        <div
+                          key={img.id}
+                          className="animate-in fade-in-0 zoom-in-95 duration-150 group/image relative flex w-20 shrink-0 flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 p-1.5"
                         >
-                          <X className="size-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenImageLightbox?.(
+                                attachedImages.map((item) => ({
+                                  kind: "image" as const,
+                                  filename: item.filename,
+                                  mediaType: item.mediaType,
+                                  url: item.url,
+                                })),
+                                idx
+                              )
+                            }
+                            aria-label={`Preview ${img.filename}`}
+                            title="Click to preview image"
+                            className="cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img.url}
+                              alt={img.filename}
+                              className="size-16 rounded-lg object-cover transition-opacity group-hover/image:opacity-85"
+                            />
+                          </button>
+                          <span className="w-full truncate px-0.5 text-[10px] font-medium">
+                            {img.filename}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachedImages((prev) =>
+                                prev.filter((item) => item.id !== img.id)
+                              )
+                            }
+                            className="absolute top-2 right-2 rounded-full bg-background/85 p-1 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-foreground group-hover/image:opacity-100 focus:opacity-100"
+                            aria-label={`Remove ${img.filename}`}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <ScrollBar orientation="horizontal" />
+                  </ScrollArea>
                 ) : null}
 
                 {attachedFiles.length > 0 ? (
@@ -960,6 +1084,7 @@ export function MessageInput({
                   }}
                   onPaste={handlePaste}
                   onKeyDown={handleKeyDown}
+                  enterKeyHint="enter"
                   placeholder={
                     hasModel
                       ? `Message ${selectedModel}…`

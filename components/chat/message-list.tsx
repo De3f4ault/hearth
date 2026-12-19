@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   memo,
   startTransition,
@@ -25,7 +26,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HearthMark } from "@/components/branding/hearth-mark";
 import { APP_NAME } from "@/config/constants";
-import type { PreviewAttachment } from "@/lib/chat/attached-files";
+import type {
+  AttachedImagePreview,
+  PreviewAttachment,
+} from "@/lib/chat/attached-files";
 import {
   clearScrollPosition,
   getScrollPosition,
@@ -33,6 +37,7 @@ import {
 } from "@/lib/chat/qol-storage";
 import type { SerializedChapter, SerializedConceptNode } from "@/types/chat";
 import type { SerializedModel } from "@/types/ollama";
+import { useMessageTts } from "@/hooks/use-message-tts";
 import { CognitiveNavigator } from "./cognitive-navigator";
 import { MessageBubble, type MessageDisplayMeta } from "./message-bubble";
 import { StreamingIndicator } from "./streaming-indicator";
@@ -55,6 +60,7 @@ interface MessageListProps {
   messageMetaById: Record<string, MessageDisplayMeta>;
   chapters?: SerializedChapter[];
   conceptNodes?: SerializedConceptNode[];
+  onConceptMoved?: () => void;
   suggestionLeadIn?: string;
   suggestions?: string[];
   onSelectPrompt: (prompt: string) => void;
@@ -68,6 +74,7 @@ interface MessageListProps {
   onContinue?: (messageId: string) => void;
   onFork?: (messageId: string) => void;
   onOpenFilePreview?: (file: PreviewAttachment) => void;
+  onOpenImageLightbox?: (images: AttachedImagePreview[], index: number) => void;
 }
 
 export const MessageList = memo(function MessageList({
@@ -81,6 +88,7 @@ export const MessageList = memo(function MessageList({
   messageMetaById,
   chapters = [],
   conceptNodes = [],
+  onConceptMoved,
   suggestionLeadIn,
   suggestions = [],
   onSelectPrompt,
@@ -94,8 +102,11 @@ export const MessageList = memo(function MessageList({
   onContinue,
   onFork,
   onOpenFilePreview,
+  onOpenImageLightbox,
 }: MessageListProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const searchParams = useSearchParams();
+  const targetMessageId = searchParams.get("messageId");
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const contentStackRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
@@ -106,6 +117,8 @@ export const MessageList = memo(function MessageList({
   const [showAllMessages, setShowAllMessages] = useState(
     messages.length <= INITIAL_TAIL_COUNT
   );
+  const { activeTtsMessageId, activeTtsStatus, toggleMessageTts } =
+    useMessageTts(conversationId);
 
   useEffect(() => {
     if (showAllMessages) return;
@@ -291,6 +304,11 @@ export const MessageList = memo(function MessageList({
   // Restore saved scroll position before auto-scroll effects run so
   // ResizeObserver and [messages, status] do not snap back to the bottom.
   useEffect(() => {
+    if (targetMessageId) {
+      stickToBottomRef.current = false;
+      return;
+    }
+
     if (!conversationId) {
       stickToBottomRef.current = true;
       return;
@@ -325,7 +343,21 @@ export const MessageList = memo(function MessageList({
     });
 
     return () => cancelAnimationFrame(rafId);
-  }, [conversationId]);
+  }, [conversationId, targetMessageId]);
+
+  useEffect(() => {
+    if (!targetMessageId) return;
+    if (!messages.some((m) => m.id === targetMessageId)) return;
+
+    stickToBottomRef.current = false;
+    const rafId = requestAnimationFrame(() => {
+      jumpToMessage(targetMessageId);
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [jumpToMessage, messages, targetMessageId]);
 
   useEffect(() => {
     if (status === "submitted") {
@@ -440,6 +472,7 @@ export const MessageList = memo(function MessageList({
         scrollContainerRef={scrollContainerRef}
         contentStackRef={contentStackRef}
         onJumpToMessage={jumpToMessage}
+        onConceptMoved={onConceptMoved}
       />
       <div
         ref={scrollContainerRef}
@@ -482,6 +515,10 @@ export const MessageList = memo(function MessageList({
                 isLatestUserMessage={index === lastUserIndex}
                 isLatestMessage={index === messages.length - 1}
                 index={index}
+                ttsStatus={
+                  activeTtsMessageId === message.id ? activeTtsStatus : "idle"
+                }
+                onToggleTts={toggleMessageTts}
                 onRetry={onRetry}
                 onRegenerate={onRegenerate}
                 regenerateModels={regenerateModels}
@@ -490,6 +527,7 @@ export const MessageList = memo(function MessageList({
                 onContinue={onContinue}
                 onFork={onFork}
                 onOpenFilePreview={onOpenFilePreview}
+                onOpenImageLightbox={onOpenImageLightbox}
               />
             </div>
           );

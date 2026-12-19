@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import {
+  ArrowUpRight,
   Copy,
   Eye,
   Loader2,
@@ -35,6 +36,11 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -89,6 +95,8 @@ interface ConversationPreviewContentProps {
   previewError?: Error;
   isPreviewLoading: boolean;
   isStreaming: boolean;
+  onSelectPoint?: (messageId: string) => void;
+  onOpenConversation?: () => void;
 }
 
 function ConversationPreviewContent({
@@ -97,12 +105,26 @@ function ConversationPreviewContent({
   previewError,
   isPreviewLoading,
   isStreaming,
+  onSelectPoint,
+  onOpenConversation,
 }: ConversationPreviewContentProps) {
   return (
     <>
-      <p className="truncate pr-7 text-sm font-semibold">
-        {conversation.title}
-      </p>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <p className="min-w-0 truncate text-sm font-semibold">
+          {conversation.title}
+        </p>
+        {onOpenConversation ? (
+          <button
+            type="button"
+            onClick={onOpenConversation}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent active:scale-95"
+          >
+            <span>Open chat</span>
+            <ArrowUpRight className="size-3" />
+          </button>
+        ) : null}
+      </div>
       <div className="flex min-w-0 items-center justify-between gap-2 text-[10px] text-muted-foreground">
         <span className="truncate">{conversation.model}</span>
         <span className="shrink-0">
@@ -120,15 +142,23 @@ function ConversationPreviewContent({
             Conversation preview unavailable.
           </p>
         ) : previewMap?.points.length ? (
-          <div className="space-y-3">
+          <div className="space-y-1.5">
             {previewMap.points.map((point) => (
-              <div className="min-w-0" key={point.messageId}>
+              <button
+                type="button"
+                key={point.messageId}
+                onClick={() => onSelectPoint?.(point.messageId)}
+                className="group/point -mx-1.5 block w-[calc(100%+0.75rem)] min-w-0 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <div className="flex min-w-0 items-center justify-between gap-2">
                   <p className="truncate text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                     {getPreviewPointTitle(point)}
                   </p>
-                  <span className="shrink-0 text-[9px] text-muted-foreground">
-                    Turn {point.turnIndex}/{previewMap.totalUserTurns}
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[9px] text-muted-foreground">
+                    <span>
+                      Turn {point.turnIndex}/{previewMap.totalUserTurns}
+                    </span>
+                    <ArrowUpRight className="size-2.5 opacity-0 transition-opacity group-hover/point:opacity-100" />
                   </span>
                 </div>
                 <div className="mt-0.5 flex min-w-0 items-start gap-1">
@@ -141,16 +171,16 @@ function ConversationPreviewContent({
                       <Paperclip aria-hidden="true" className="size-3" />
                     </span>
                   ) : null}
-                  <p className="min-w-0 whitespace-pre-wrap break-words text-xs leading-4 text-foreground/90">
+                  <p className="line-clamp-3 min-w-0 whitespace-pre-wrap break-words text-xs leading-4 text-foreground/90">
                     {point.prompt}
                   </p>
                 </div>
                 {point.summary ? (
-                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[10px] leading-4 text-muted-foreground">
+                  <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[10px] leading-4 text-muted-foreground">
                     {point.summary}
                   </p>
                 ) : null}
-              </div>
+              </button>
             ))}
           </div>
         ) : (
@@ -213,7 +243,56 @@ export function ConversationItem({
   const [menuOpen, setMenuOpen] = useState(false);
   const [shouldPrefetch, setShouldPrefetch] = useState(false);
   const [previewRequested, setPreviewRequested] = useState(false);
+  const [previewPopoverOpen, setPreviewPopoverOpen] = useState(false);
   const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
+  const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearPreviewTimers() {
+    if (hoverOpenTimerRef.current) {
+      clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => clearPreviewTimers, []);
+
+  function schedulePreviewOpen() {
+    if (
+      typeof window !== "undefined" &&
+      (window.innerWidth < 768 ||
+        !window.matchMedia("(hover: hover)").matches)
+    ) {
+      return;
+    }
+    clearPreviewTimers();
+    hoverOpenTimerRef.current = setTimeout(() => {
+      setPreviewRequested(true);
+      setPreviewPopoverOpen(true);
+    }, 320);
+  }
+
+  function schedulePreviewClose() {
+    clearPreviewTimers();
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setPreviewPopoverOpen(false);
+    }, 180);
+  }
+
+  function openConversation(messageId?: string) {
+    clearPreviewTimers();
+    setPreviewPopoverOpen(false);
+    setPreviewDialogOpen(false);
+    onNavigate?.();
+    const targetHref = messageId
+      ? `${conversationHref}${conversationHref.includes("?") ? "&" : "?"}messageId=${encodeURIComponent(messageId)}`
+      : conversationHref;
+    router.push(targetHref);
+  }
   const previewKey = previewRequested
     ? `/api/conversations/${conversation.id}/preview-map?updatedAt=${encodeURIComponent(conversation.lastMessageAt)}`
     : null;
@@ -506,19 +585,32 @@ export function ConversationItem({
             aria-label="Rename conversation"
           />
         ) : (
-          <Tooltip
+          <Popover
+            open={previewPopoverOpen}
             onOpenChange={(open) => {
-              if (open) setPreviewRequested(true);
+              if (!open) {
+                clearPreviewTimers();
+                setPreviewPopoverOpen(false);
+              }
             }}
           >
-          <TooltipTrigger
+          <PopoverTrigger
+            nativeButton={false}
             render={
               <Link
                 href={conversationHref}
                 prefetch={shouldPrefetch ? true : false}
-                onMouseEnter={() => setShouldPrefetch(true)}
+                onMouseEnter={() => {
+                  setShouldPrefetch(true);
+                  schedulePreviewOpen();
+                }}
+                onMouseLeave={schedulePreviewClose}
                 onFocus={() => setShouldPrefetch(true)}
-                onClick={onNavigate}
+                onClick={() => {
+                  clearPreviewTimers();
+                  setPreviewPopoverOpen(false);
+                  onNavigate?.();
+                }}
                 onKeyDown={handleContextMenuShortcut}
                 aria-keyshortcuts="Shift+F10 ContextMenu"
                 className="conversation-item-link flex min-w-0 flex-1 flex-col justify-center px-2 py-2.5 text-sm md:py-2 md:text-[13px]"
@@ -556,11 +648,13 @@ export function ConversationItem({
                 className="mt-0.5 truncate text-[11px] text-muted-foreground"
               />
             ) : null}
-          </TooltipTrigger>
-          <TooltipContent
+          </PopoverTrigger>
+          <PopoverContent
             side="right"
             align="center"
             sideOffset={8}
+            onMouseEnter={clearPreviewTimers}
+            onMouseLeave={schedulePreviewClose}
             style={{
               width: "min(28rem, calc(100vw - 2rem))",
               maxHeight: "min(70dvh, calc(100dvh - 2rem))",
@@ -569,9 +663,7 @@ export function ConversationItem({
             }}
             role="region"
             aria-label="Conversation preview"
-            tabIndex={0}
-            className="max-w-[calc(100vw-2rem)] flex-col items-stretch gap-2.5 overflow-y-auto overscroll-contain touch-pan-y border border-border bg-popover px-3 py-3 text-popover-foreground"
-            arrowClassName="bg-popover fill-popover"
+            className="flex max-w-[calc(100vw-2rem)] flex-col items-stretch gap-2.5 overflow-y-auto overscroll-contain touch-pan-y border border-border bg-popover px-3 py-3 text-popover-foreground"
           >
             <ConversationPreviewContent
               conversation={conversation}
@@ -579,9 +671,10 @@ export function ConversationItem({
               previewError={previewError}
               isPreviewLoading={isPreviewLoading}
               isStreaming={isStreaming}
+              onSelectPoint={(messageId) => openConversation(messageId)}
             />
-          </TooltipContent>
-          </Tooltip>
+          </PopoverContent>
+          </Popover>
         )}
 
       </ContextMenuTrigger>
@@ -710,6 +803,8 @@ export function ConversationItem({
           previewError={previewError}
           isPreviewLoading={isPreviewLoading}
           isStreaming={isStreaming}
+          onSelectPoint={(messageId) => openConversation(messageId)}
+          onOpenConversation={() => openConversation()}
         />
       </DialogContent>
     </Dialog>

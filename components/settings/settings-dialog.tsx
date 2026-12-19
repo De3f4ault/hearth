@@ -5,10 +5,13 @@ import {
   Palette,
   Settings,
   SlidersHorizontal,
+  Volume2,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -55,6 +58,12 @@ const SECTIONS: {
     icon: Palette,
   },
   {
+    id: "voices",
+    label: "Voices",
+    description: "Read-aloud voice & samples",
+    icon: Volume2,
+  },
+  {
     id: "advanced",
     label: "Advanced",
     description: "Performance and reset",
@@ -76,14 +85,25 @@ export function SettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        showCloseButton
+        showCloseButton={false}
         className="flex h-[min(760px,calc(100dvh-1rem))] w-[calc(100%-1rem)] max-w-[920px] flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[min(760px,calc(100dvh-2rem))] sm:w-[calc(100%-2rem)] sm:max-w-[920px]"
       >
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav
             aria-label="Settings categories"
-            className="shrink-0 border-b border-border bg-muted/20 p-3 sm:w-56 sm:border-r sm:border-b-0 sm:p-4"
+            className="shrink-0 border-b border-border bg-muted/20 px-3 pt-3 pb-2.5 sm:w-56 sm:border-r sm:border-b-0 sm:p-4"
           >
+            <div className="mb-2.5 flex items-center justify-between px-1 sm:hidden">
+              <span className="text-sm font-semibold tracking-tight text-foreground">
+                Settings
+              </span>
+              <DialogClose
+                aria-label="Close settings"
+                className="group inline-flex size-8 items-center justify-center rounded-full border border-border/80 bg-background/85 text-muted-foreground shadow-2xs transition-all hover:border-border hover:bg-accent hover:text-accent-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="size-4 transition-transform duration-200 group-hover:rotate-90" />
+              </DialogClose>
+            </div>
             <div className="mb-3 hidden sm:block">
               <p className="px-2 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                 Preferences
@@ -115,13 +135,21 @@ export function SettingsDialog({
           </nav>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="shrink-0 border-b border-border px-5 py-4 pr-12 sm:px-7 sm:py-5 sm:pr-14">
-              <DialogTitle className="text-base font-semibold">
-                {activeSection.label}
-              </DialogTitle>
-              <DialogDescription className="mt-1 text-xs">
-                {activeSection.description}
-              </DialogDescription>
+            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-7 sm:py-5">
+              <div className="min-w-0">
+                <DialogTitle className="text-base font-semibold">
+                  {activeSection.label}
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-xs">
+                  {activeSection.description}
+                </DialogDescription>
+              </div>
+              <DialogClose
+                aria-label="Close settings"
+                className="group hidden size-8 shrink-0 items-center justify-center rounded-full border border-border/80 bg-muted/50 text-muted-foreground shadow-2xs transition-all hover:border-border hover:bg-accent hover:text-accent-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
+              >
+                <X className="size-4 transition-transform duration-200 group-hover:rotate-90" />
+              </DialogClose>
             </header>
 
             <div

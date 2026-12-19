@@ -1,8 +1,16 @@
 "use client";
 
-import { MessageSquare, MoreHorizontal, Star } from "lucide-react";
+import {
+  AudioLines,
+  Brain,
+  Eye,
+  MessageSquare,
+  MoreHorizontal,
+  Star,
+  Wrench,
+} from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -31,6 +39,32 @@ function formatBytes(sizeStr: string | null): string {
     return "Unknown size";
   }
 }
+
+const CAPABILITY_META: Record<
+  string,
+  { label: string; icon: ComponentType<{ className?: string }>; className: string }
+> = {
+  vision: {
+    label: "Vision",
+    icon: Eye,
+    className: "border-sky-500/30 bg-sky-500/10 text-sky-400",
+  },
+  thinking: {
+    label: "Thinking",
+    icon: Brain,
+    className: "border-violet-500/30 bg-violet-500/10 text-violet-400",
+  },
+  tools: {
+    label: "Tools",
+    icon: Wrench,
+    className: "border-amber-500/30 bg-amber-500/10 text-amber-400",
+  },
+  audio: {
+    label: "Audio",
+    icon: AudioLines,
+    className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
+  },
+};
 
 interface ModelCardProps {
   model: SerializedModel;
@@ -61,14 +95,17 @@ export function ModelCard({
     model.quantizationLevel,
     isCloud ? "Cloud" : formatBytes(model.size),
   ].filter(Boolean);
+  const visibleCapabilities = model.capabilities.filter(
+    (cap) => cap.toLowerCase() !== "completion"
+  );
 
   return (
     <>
       <div className="group flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/40">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <span
             className={cn(
-              "size-2 shrink-0 rounded-full",
+              "mt-1.5 size-2 shrink-0 rounded-full",
               isWarm
                 ? "bg-emerald-500"
                 : isLocal
@@ -83,32 +120,58 @@ export function ModelCard({
                   : `Cloud (${model.provider})`
             }
           />
-          <div className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate text-sm font-medium" title={model.name}>
-              {model.name}
-            </span>
-            {model.family ? (
-              <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-                {model.family}
-              </span>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate text-sm font-medium" title={model.name}>
+                  {model.name}
+                </span>
+                {model.family ? (
+                  <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                    {model.family}
+                  </span>
+                ) : null}
+              </div>
+              {!isLocal ? (
+                <Badge
+                  variant="outline"
+                  className="rounded-full border-sky-400/30 px-2 py-0 text-[10px] font-normal uppercase text-sky-400"
+                >
+                  {model.provider}
+                </Badge>
+              ) : null}
+              {isDefault ? (
+                <Badge
+                  variant="secondary"
+                  className="rounded-full px-2 py-0 text-[10px] font-medium"
+                >
+                  Default
+                </Badge>
+              ) : null}
+            </div>
+            {visibleCapabilities.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1">
+                {visibleCapabilities.map((cap) => {
+                  const key = cap.toLowerCase();
+                  const meta = CAPABILITY_META[key];
+                  const Icon = meta?.icon;
+                  return (
+                    <Badge
+                      key={cap}
+                      variant="outline"
+                      className={cn(
+                        "gap-1 rounded-full px-1.5 py-0 text-[10px] font-normal",
+                        meta?.className ?? "border-border/70 text-muted-foreground"
+                      )}
+                    >
+                      {Icon ? <Icon className="size-2.5" /> : null}
+                      <span>{meta?.label ?? cap}</span>
+                    </Badge>
+                  );
+                })}
+              </div>
             ) : null}
           </div>
-          {!isLocal ? (
-            <Badge
-              variant="outline"
-              className="rounded-full px-2 py-0 text-[10px] font-normal uppercase text-sky-400 border-sky-400/30"
-            >
-              {model.provider}
-            </Badge>
-          ) : null}
-          {isDefault ? (
-            <Badge
-              variant="secondary"
-              className="rounded-full px-2 py-0 text-[10px] font-medium"
-            >
-              Default
-            </Badge>
-          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-3">

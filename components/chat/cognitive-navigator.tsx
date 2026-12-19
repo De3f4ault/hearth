@@ -1,7 +1,7 @@
 "use client";
 
 import type { UIMessage } from "ai";
-import { ArrowDownRight, ArrowLeft, CornerDownRight } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, CornerDownRight, GitBranch } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { MoveConceptDialog } from "@/components/chat/move-concept-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +41,7 @@ export interface CognitiveNavigatorProps {
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   contentStackRef: React.RefObject<HTMLDivElement | null>;
   onJumpToMessage: (messageId: string) => void;
+  onConceptMoved?: () => void;
 }
 
 interface PlottedNode {
@@ -150,12 +152,16 @@ export const CognitiveNavigator = memo(function CognitiveNavigator({
   scrollContainerRef,
   contentStackRef,
   onJumpToMessage,
+  onConceptMoved,
 }: CognitiveNavigatorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [railHeight, setRailHeight] = useState(0);
   const [plotted, setPlotted] = useState<PlottedNode[]>([]);
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<SerializedConceptNode | null>(
+    null
+  );
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const measurePositions = useCallback(() => {
@@ -561,7 +567,7 @@ export const CognitiveNavigator = memo(function CognitiveNavigator({
                 sideOffset={10}
                 onMouseEnter={() => openHover(node.messageId)}
                 onMouseLeave={() => scheduleHoverClose(node.messageId)}
-                className="w-72 space-y-2 p-3"
+                className="w-80 space-y-2 p-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-xs font-semibold capitalize leading-snug text-foreground">
@@ -586,29 +592,53 @@ export const CognitiveNavigator = memo(function CognitiveNavigator({
                   </p>
                 ) : null}
 
-                <div className="flex items-center justify-between pt-0.5">
+                <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="font-mono text-[10px] text-muted-foreground/75">
                     lane {item.lane} · drift {node.driftScore.toFixed(1)}
                   </span>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => {
-                      setHoveredMessageId(null);
-                      onJumpToMessage(node.messageId);
-                    }}
-                    className="gap-1 text-[11px]"
-                  >
-                    <CornerDownRight className="size-3" />
-                    Jump to message
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        setHoveredMessageId(null);
+                        setMoveTarget(node);
+                      }}
+                      className="gap-1 text-[11px]"
+                    >
+                      <GitBranch className="size-3" />
+                      Move
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => {
+                        setHoveredMessageId(null);
+                        onJumpToMessage(node.messageId);
+                      }}
+                      className="gap-1 text-[11px]"
+                    >
+                      <CornerDownRight className="size-3" />
+                      Jump
+                    </Button>
+                  </div>
                 </div>
               </PopoverContent>
             </Popover>
           );
         })}
       </div>
+      <MoveConceptDialog
+        open={moveTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setMoveTarget(null);
+        }}
+        target={moveTarget}
+        allNodes={nodes}
+        onMoved={onConceptMoved}
+      />
     </nav>
   );
 });

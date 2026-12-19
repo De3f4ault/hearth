@@ -21,7 +21,10 @@ import { useSettings } from "@/hooks/use-settings";
 import { extractMessageParts } from "@/lib/ai/stream";
 import { authFetch } from "@/lib/api-client";
 import { toUiMessagesAndMeta } from "@/lib/chat/hydrate";
-import type { PreviewAttachment } from "@/lib/chat/attached-files";
+import type {
+  AttachedImagePreview,
+  PreviewAttachment,
+} from "@/lib/chat/attached-files";
 import {
   clearBranchPosition,
   clearDraft,
@@ -42,6 +45,7 @@ import type {
 import type { SerializedModel } from "@/types/ollama";
 import type { SerializedWorkspace } from "@/lib/db/workspaces";
 import { FilePreviewPanel } from "./file-preview-panel";
+import { ImageLightbox } from "./image-lightbox";
 import type { MessageDisplayMeta } from "./message-bubble";
 import { MessageInput } from "./message-input";
 import { MessageList } from "./message-list";
@@ -635,9 +639,14 @@ export function ChatPanel({
   const [previewFile, setPreviewFile] = useState<PreviewAttachment | null>(
     null
   );
+  const [lightboxState, setLightboxState] = useState<{
+    images: AttachedImagePreview[];
+    index: number;
+  } | null>(null);
 
   useEffect(() => {
     setPreviewFile(null);
+    setLightboxState(null);
   }, [conversation?.id]);
 
   const handleOpenFilePreview = useCallback((file: PreviewAttachment) => {
@@ -646,6 +655,17 @@ export function ChatPanel({
 
   const handleClosePreviewFile = useCallback(() => {
     setPreviewFile(null);
+  }, []);
+
+  const handleOpenImageLightbox = useCallback(
+    (images: AttachedImagePreview[], index: number) => {
+      setLightboxState({ images, index });
+    },
+    []
+  );
+
+  const handleCloseImageLightbox = useCallback(() => {
+    setLightboxState(null);
   }, []);
 
   const handleContinue = useCallback(
@@ -860,6 +880,9 @@ export function ChatPanel({
           messageMetaById={messageMetaById}
           chapters={chapters}
           conceptNodes={conceptNodes}
+          onConceptMoved={() => {
+            void mutateConcepts();
+          }}
           suggestionLeadIn={
             settings.showSuggestions ? suggestState.leadIn : ""
           }
@@ -875,6 +898,7 @@ export function ChatPanel({
           onContinue={handleContinue}
           onFork={handleFork}
           onOpenFilePreview={handleOpenFilePreview}
+          onOpenImageLightbox={handleOpenImageLightbox}
         />
 
         <MessageInput
@@ -922,6 +946,7 @@ export function ChatPanel({
             setInput("");
           }}
           onOpenFilePreview={handleOpenFilePreview}
+          onOpenImageLightbox={handleOpenImageLightbox}
         />
       </div>
 
@@ -929,6 +954,14 @@ export function ChatPanel({
         <FilePreviewPanel
           file={previewFile}
           onClose={handleClosePreviewFile}
+        />
+      ) : null}
+
+      {lightboxState ? (
+        <ImageLightbox
+          images={lightboxState.images}
+          initialIndex={lightboxState.index}
+          onClose={handleCloseImageLightbox}
         />
       ) : null}
     </div>

@@ -9,9 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { SecurityBanner } from "@/components/auth/security-banner";
 import { CommandPalette } from "@/components/layout/command-palette";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Sidebar } from "@/components/conversations/sidebar";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -23,9 +23,37 @@ import { Topbar } from "./topbar";
 
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 420;
+const MOBILE_SWIPE_THRESHOLD_PX = 28;
+const MOBILE_VERTICAL_LOCK_PX = 14;
 
 function clampSidebarWidth(width: number): number {
-  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width));
+  return Math.round(
+    Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width))
+  );
+}
+
+function shouldIgnoreSwipeTarget(target: EventTarget | null): boolean {
+  let el = target instanceof Element ? target : null;
+  while (el && el !== document.body) {
+    const tag = el.tagName;
+    if (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      (el as HTMLElement).isContentEditable
+    ) {
+      return true;
+    }
+    const style = window.getComputedStyle(el);
+    if (
+      (style.overflowX === "auto" || style.overflowX === "scroll") &&
+      el.scrollWidth > el.clientWidth + 1
+    ) {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
 }
 
 interface AppShellProps {
@@ -125,6 +153,73 @@ export function AppShell({
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, [router, sidebarCollapsed, updateSettings]);
+
+  useEffect(() => {
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    function resetSwipe() {
+      tracking = false;
+    }
+
+    function handleTouchStart(e: TouchEvent) {
+      if (window.innerWidth >= 768 || e.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      if (paletteOpen || settingsOpen) {
+        tracking = false;
+        return;
+      }
+      if (shouldIgnoreSwipeTarget(e.target)) {
+        tracking = false;
+        return;
+      }
+      const touch = e.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      tracking = true;
+    }
+
+    function handleTouchMove(e: TouchEvent) {
+      if (!tracking || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+
+      if (absDy > MOBILE_VERTICAL_LOCK_PX && absDy >= absDx) {
+        tracking = false;
+        return;
+      }
+
+      if (absDx < MOBILE_SWIPE_THRESHOLD_PX || absDx <= absDy * 1.4) {
+        return;
+      }
+
+      if (!mobileOpen && dx >= MOBILE_SWIPE_THRESHOLD_PX) {
+        tracking = false;
+        setMobileOpen(true);
+      } else if (mobileOpen && dx <= -MOBILE_SWIPE_THRESHOLD_PX) {
+        tracking = false;
+        setMobileOpen(false);
+      }
+    }
+
+    window.addEventListener("touchstart", handleTouchStart, { passive: true });
+    window.addEventListener("touchmove", handleTouchMove, { passive: true });
+    window.addEventListener("touchend", resetSwipe, { passive: true });
+    window.addEventListener("touchcancel", resetSwipe, { passive: true });
+
+    return () => {
+      window.removeEventListener("touchstart", handleTouchStart);
+      window.removeEventListener("touchmove", handleTouchMove);
+      window.removeEventListener("touchend", resetSwipe);
+      window.removeEventListener("touchcancel", resetSwipe);
+    };
+  }, [mobileOpen, paletteOpen, settingsOpen]);
 
   async function toggleDesktopSidebar() {
     const res = await updateSettings({
@@ -260,22 +355,34 @@ export function AppShell({
         </div>
       )}
 
-      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent
-          side="left"
-          overlayClassName="bg-black/75"
-          className="w-[85vw] max-w-[340px] p-0 sm:w-[340px]"
-          showCloseButton={false}
-        >
-          <Sidebar
-            initialConversations={initialConversations}
-            onNavigate={() => setMobileOpen(false)}
-            onOpenSettings={openSettings}
-          />
-        </SheetContent>
-      </Sheet>
+      <aside
+        aria-label="Conversations sidebar"
+        aria-hidden={!mobileOpen}
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 w-[70vw] max-w-[270px] border-r border-sidebar-border bg-sidebar transition-transform duration-200 ease-out md:hidden",
+          mobileOpen ? "translate-x-0" : "-translate-x-full pointer-events-none"
+        )}
+      >
+        <Sidebar
+          initialConversations={initialConversations}
+          onNavigate={() => setMobileOpen(false)}
+          onOpenSettings={openSettings}
+        />
+      </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className={cn(
+          "relative flex min-w-0 flex-1 flex-col transition-transform duration-200 ease-out md:translate-x-0",
+          mobileOpen && "translate-x-[min(70vw,270px)]"
+        )}
+      >
+        {mobileOpen && (
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileOpen(false)}
+            className="absolute inset-0 z-40 md:hidden"
+          />
+        )}
         <SecurityBanner
           authEnabled={authEnabled}
           dismissed={settings.securityBannerDismissed}
@@ -284,7 +391,7 @@ export function AppShell({
         <Topbar
           sidebarCollapsed={sidebarCollapsed}
           onToggleDesktopSidebar={() => void toggleDesktopSidebar()}
-          onOpenMobileSidebar={() => setMobileOpen(true)}
+          onOpenMobileSidebar={() => setMobileOpen((prev) => !prev)}
           authEnabled={authEnabled}
         />
         <main className="min-h-0 flex-1 overflow-hidden">{children}</main>

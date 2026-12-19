@@ -41,6 +41,7 @@ import {
   type SettingsMap,
 } from "@/lib/validation/settings";
 import type { SerializedModel } from "@/types/ollama";
+import { TtsVoiceSelector } from "./tts-voice-selector";
 
 const NUM_CTX_PRESETS = [2048, 4096, 8192, 16384, 32768] as const;
 
@@ -116,6 +117,7 @@ export type SettingsSectionId =
   | "general"
   | "models"
   | "appearance"
+  | "voices"
   | "advanced";
 
 export function SettingsForm({
@@ -746,6 +748,25 @@ export function SettingsForm({
                 }}
               />
             </div>
+          </section>
+
+          {!embedded ? <Separator /> : null}
+          </div>
+
+          <div hidden={!showSection("voices")}>
+          <section className="space-y-5">
+            <div>
+              <h2 className="text-sm font-semibold">Voices</h2>
+              <p className="text-xs text-muted-foreground">
+                Configure local Piper text-to-speech voices and audition samples.
+              </p>
+            </div>
+            <TtsVoiceSelector
+              value={settings.ttsVoice}
+              onChange={(voiceId) => {
+                void commitField("ttsVoice", voiceId);
+              }}
+            />
           </section>
 
           {!embedded ? <Separator /> : null}

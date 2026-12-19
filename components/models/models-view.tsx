@@ -6,6 +6,7 @@ import {
   ExternalLink,
   RefreshCw,
   Search,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -42,6 +43,27 @@ const PROVIDER_DASHBOARDS: Record<string, string> = {
   google: "https://aistudio.google.com",
 };
 
+type SizeBucket = "all" | "small" | "medium" | "large";
+type ModelSort = "name" | "params" | "disk";
+
+function parseParamBillions(paramSize: string | null): number | null {
+  if (!paramSize) return null;
+  const match = paramSize.trim().match(/^([\d.]+)\s*([bm])/i);
+  if (!match) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return null;
+  return match[2].toLowerCase() === "m" ? value / 1000 : value;
+}
+
+function parseDiskBytes(sizeStr: string | null): number {
+  if (!sizeStr) return 0;
+  try {
+    return Number(BigInt(sizeStr));
+  } catch {
+    return 0;
+  }
+}
+
 interface ModelsViewProps {
   initialModels: SerializedModel[];
   initialDefaultModel: string | null;
@@ -63,6 +85,10 @@ export function ModelsView({
   const [pullOpen, setPullOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"all" | "local" | "cloud">("all");
+  const [selectedCaps, setSelectedCaps] = useState<string[]>([]);
+  const [providerFilter, setProviderFilter] = useState<string>("all");
+  const [sizeBucket, setSizeBucket] = useState<SizeBucket>("all");
+  const [sortBy, setSortBy] = useState<ModelSort>("name");
   const [refreshingOpenRouter, setRefreshingOpenRouter] = useState(false);
   const { models, error, isValidating, refreshModels } =
     useModels(initialModels);
@@ -88,20 +114,95 @@ export function ModelsView({
   }
   const defaultModel = settings.defaultModel ?? initialDefaultModel;
 
+  const availableCapabilities = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of models) {
+      for (const cap of m.capabilities) {
+        const lower = cap.toLowerCase();
+        if (lower !== "completion") set.add(lower);
+      }
+    }
+    const order = ["vision", "thinking", "tools", "audio"];
+    return Array.from(set).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
+  }, [models]);
+
+  const availableProviders = useMemo(() => {
+    return Array.from(new Set(models.map((m) => m.provider || "ollama"))).sort();
+  }, [models]);
+
+  function toggleCapability(cap: string) {
+    setSelectedCaps((prev) =>
+      prev.includes(cap) ? prev.filter((c) => c !== cap) : [...prev, cap]
+    );
+  }
+
+  function clearFilters() {
+    setQuery("");
+    setScope("all");
+    setSelectedCaps([]);
+    setProviderFilter("all");
+    setSizeBucket("all");
+  }
+
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    scope !== "all" ||
+    selectedCaps.length > 0 ||
+    providerFilter !== "all" ||
+    sizeBucket !== "all";
+
   const filteredModels = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return models.filter((m) => {
-      const isCloud = (m.provider || "ollama") !== "ollama";
+    const list = models.filter((m) => {
+      const provider = m.provider || "ollama";
+      const isCloud = provider !== "ollama";
       if (scope === "local" && isCloud) return false;
       if (scope === "cloud" && !isCloud) return false;
+      if (providerFilter !== "all" && provider !== providerFilter) return false;
+
+      if (selectedCaps.length > 0) {
+        const caps = new Set(m.capabilities.map((c) => c.toLowerCase()));
+        if (!selectedCaps.every((req) => caps.has(req))) return false;
+      }
+
+      if (sizeBucket !== "all") {
+        const params = parseParamBillions(m.parameterSize);
+        if (params === null) return false;
+        if (sizeBucket === "small" && params > 3) return false;
+        if (sizeBucket === "medium" && (params <= 3 || params > 10)) return false;
+        if (sizeBucket === "large" && params <= 10) return false;
+      }
+
       if (!q) return true;
       return (
         m.name.toLowerCase().includes(q) ||
-        m.provider.toLowerCase().includes(q) ||
-        (m.family?.toLowerCase().includes(q) ?? false)
+        provider.toLowerCase().includes(q) ||
+        (m.family?.toLowerCase().includes(q) ?? false) ||
+        (m.quantizationLevel?.toLowerCase().includes(q) ?? false) ||
+        m.capabilities.some((c) => c.toLowerCase().includes(q))
       );
     });
-  }, [models, query, scope]);
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "params") {
+        const pa = parseParamBillions(a.parameterSize) ?? -1;
+        const pb = parseParamBillions(b.parameterSize) ?? -1;
+        if (pa !== pb) return pb - pa;
+      } else if (sortBy === "disk") {
+        const da = parseDiskBytes(a.size);
+        const db = parseDiskBytes(b.size);
+        if (da !== db) return db - da;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [models, query, scope, providerFilter, selectedCaps, sizeBucket, sortBy]);
 
   const cloudProviders = (providerStatuses ?? providers).filter(
     (provider) => !provider.isLocal
@@ -295,33 +396,113 @@ export function ModelsView({
         )}
 
         {models.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="relative flex-1 sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter models…"
-                className="h-8 rounded-full border-border/70 bg-muted/30 pl-8 text-xs"
-                aria-label="Filter models"
-              />
+          <div className="mb-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="relative flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Filter models, family, capability…"
+                  className="h-8 rounded-full border-border/70 bg-muted/30 pl-8 text-xs"
+                  aria-label="Filter models"
+                />
+              </div>
+              <div className="flex items-center gap-1 rounded-full border border-border/70 bg-muted/30 p-0.5">
+                {(["all", "local", "cloud"] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setScope(tab)}
+                    className={cn(
+                      "rounded-full px-3 py-1 text-xs capitalize transition-colors",
+                      scope === tab
+                        ? "bg-background font-medium text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex items-center gap-1 rounded-full border border-border/70 bg-muted/30 p-0.5">
-              {(["all", "local", "cloud"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setScope(tab)}
-                  className={cn(
-                    "rounded-full px-3 py-1 text-xs capitalize transition-colors",
-                    scope === tab
-                      ? "bg-background font-medium text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {availableCapabilities.map((cap) => {
+                  const active = selectedCaps.includes(cap);
+                  return (
+                    <button
+                      key={cap}
+                      type="button"
+                      onClick={() => toggleCapability(cap)}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-[11px] capitalize transition-colors",
+                        active
+                          ? "border-primary/50 bg-primary/15 font-medium text-primary"
+                          : "border-border/70 bg-muted/20 text-muted-foreground hover:border-border hover:text-foreground"
+                      )}
+                    >
+                      {cap}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {availableProviders.length > 1 ? (
+                  <select
+                    value={providerFilter}
+                    onChange={(e) => setProviderFilter(e.target.value)}
+                    aria-label="Filter by provider"
+                    className="h-7 rounded-full border border-border/70 bg-muted/30 px-2.5 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="all">All providers</option>
+                    {availableProviders.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+
+                <select
+                  value={sizeBucket}
+                  onChange={(e) => setSizeBucket(e.target.value as SizeBucket)}
+                  aria-label="Filter by parameter size"
+                  className="h-7 rounded-full border border-border/70 bg-muted/30 px-2.5 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {tab}
-                </button>
-              ))}
+                  <option value="all">Any size</option>
+                  <option value="small">≤ 3B</option>
+                  <option value="medium">3B – 10B</option>
+                  <option value="large">&gt; 10B</option>
+                </select>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as ModelSort)}
+                  aria-label="Sort models"
+                  className="h-7 rounded-full border border-border/70 bg-muted/30 px-2.5 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="name">Sort: Name</option>
+                  <option value="params">Sort: Params</option>
+                  <option value="disk">Sort: Disk size</option>
+                </select>
+
+                {hasActiveFilters ? (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                    <span>
+                      Clear ({filteredModels.length}/{models.length})
+                    </span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         )}

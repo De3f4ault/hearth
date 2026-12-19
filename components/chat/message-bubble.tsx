@@ -12,14 +12,18 @@ import {
   Database,
   FileText,
   GitFork,
+  Loader2,
   OctagonX,
+  Pause,
   Pencil,
   Play,
   RotateCcw,
+  Volume2,
 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,11 +34,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useProviderUsage } from "@/hooks/use-provider-usage";
+import type { MessageTtsStatus } from "@/hooks/use-message-tts";
 import { useThrottledValue } from "@/hooks/use-throttled-value";
 import { extractMessageParts } from "@/lib/ai/stream";
 import {
   formatAttachmentSize,
   parseUserMessageAttachments,
+  type AttachedImagePreview,
   type PreviewAttachment,
 } from "@/lib/chat/attached-files";
 import type { MessageStatus } from "@/lib/generated/prisma/enums";
@@ -143,6 +149,8 @@ interface MessageBubbleProps {
   isLatestUserMessage?: boolean;
   isLatestMessage?: boolean;
   index?: number;
+  ttsStatus?: MessageTtsStatus;
+  onToggleTts?: (messageId: string) => void;
   onRetry?: (messageId: string) => void;
   onRegenerate?: (messageId: string, modelOverride?: string) => void;
   regenerateModels?: string[];
@@ -151,6 +159,7 @@ interface MessageBubbleProps {
   onContinue?: (messageId: string) => void;
   onFork?: (messageId: string) => void;
   onOpenFilePreview?: (file: PreviewAttachment) => void;
+  onOpenImageLightbox?: (images: AttachedImagePreview[], index: number) => void;
 }
 
 function MessageBubbleInner({
@@ -161,6 +170,8 @@ function MessageBubbleInner({
   isLatestUserMessage = false,
   isLatestMessage = false,
   index = 0,
+  ttsStatus = "idle",
+  onToggleTts,
   onRetry,
   onRegenerate,
   regenerateModels = [],
@@ -169,9 +180,11 @@ function MessageBubbleInner({
   onContinue,
   onFork,
   onOpenFilePreview,
+  onOpenImageLightbox,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
-  const [isPromptExpanded, setIsPromptExpanded] = useState(isLatestUserMessage);
+  const [isPromptExpanded, setIsPromptExpanded] = useState(false);
+  const promptContainerRef = useRef<HTMLDivElement | null>(null);
   const { usage } = useProviderUsage();
 
   useEffect(() => {
@@ -179,6 +192,27 @@ function MessageBubbleInner({
       setIsPromptExpanded(false);
     }
   }, [isLatestUserMessage]);
+
+  useEffect(() => {
+    if (!isPromptExpanded) return;
+    const el = promptContainerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    let wasVisible = false;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          wasVisible = true;
+        } else if (wasVisible) {
+          setIsPromptExpanded(false);
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isPromptExpanded]);
   const { text, reasoning } = extractMessageParts(message.parts);
   const throttledText = useThrottledValue(text, 75, isStreaming);
   const hasReasoningParts = message.parts.some(isReasoningUIPart);
@@ -230,9 +264,15 @@ function MessageBubbleInner({
         typeof part.url === "string"
     );
 
+    const imagePreviews: AttachedImagePreview[] = imageParts.map((part) => ({
+      kind: "image",
+      filename: part.filename ?? "Uploaded image",
+      mediaType: part.mediaType,
+      url: part.url,
+    }));
+
     const { attachments, promptText } = parseUserMessageAttachments(text);
     const promptSegments = getPromptDisplaySegments(promptText);
-    const hasAttachments = imageParts.length > 0 || attachments.length > 0;
     const isLongPrompt =
       promptText.length > 280 || promptText.split("\n").length > 4;
 
@@ -241,116 +281,104 @@ function MessageBubbleInner({
         data-message-id={message.id}
         className="group flex flex-col items-end gap-1.5"
       >
-        <div
-          className={cn(
-            hasAttachments
-              ? "max-w-[85%] space-y-2 rounded-2xl border border-border/70 bg-muted/50 p-2.5 sm:max-w-[75%]"
-              : "contents"
-          )}
-        >
-          {imageParts.length > 0 ? (
-            <div className="flex flex-row-reverse flex-wrap justify-start gap-2">
-            {imageParts.map((part, idx) => (
+        {imagePreviews.length > 0 ? (
+          <ScrollArea className="max-w-[85%] sm:max-w-[75%]">
+            <div className="flex w-max flex-nowrap items-center justify-end gap-2 pb-2">
+              {imagePreviews.map((img, idx) => (
+                <button
+                  key={`${img.filename}-${idx}`}
+                  type="button"
+                  onClick={() =>
+                    onOpenImageLightbox
+                      ? onOpenImageLightbox(imagePreviews, idx)
+                      : onOpenFilePreview?.(img)
+                  }
+                  aria-label={`Preview ${img.filename}`}
+                  title="Click to preview image"
+                  className="group/image shrink-0 cursor-zoom-in rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={img.url}
+                    alt={img.filename}
+                    className="size-20 rounded-xl border border-border/60 object-cover shadow-xs transition-opacity group-hover/image:opacity-85 sm:size-24"
+                  />
+                </button>
+              ))}
+            </div>
+            <ScrollBar orientation="horizontal" />
+          </ScrollArea>
+        ) : null}
+
+        {attachments.length > 0 ? (
+          <div className="flex max-w-[85%] flex-wrap justify-end gap-2 sm:max-w-[75%]">
+            {attachments.map((att, idx) => (
               <button
-                key={`${part.filename ?? "image"}-${idx}`}
+                key={`${att.filename}-${idx}`}
                 type="button"
-                onClick={() =>
-                  onOpenFilePreview?.({
-                    kind: "image",
-                    filename: part.filename ?? "Uploaded image",
-                    mediaType: part.mediaType,
-                    url: part.url,
-                  })
-                }
-                aria-label={`Open ${part.filename ?? "image"} in side viewer`}
-                title="Open image in side viewer"
-                className="group/image cursor-zoom-in rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onOpenFilePreview?.(att)}
+                title="Open in side viewer"
+                className="inline-flex min-h-14 max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={part.url}
-                  alt={part.filename ?? "Uploaded image"}
-                  className="size-24 rounded-xl border border-border/60 object-cover shadow-xs transition-opacity group-hover/image:opacity-85"
-                />
+                <FileText className="size-4 shrink-0 text-sky-400" />
+                <div className="min-w-0">
+                  <p className="max-w-44 truncate font-medium leading-tight text-foreground">
+                    {att.filename}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {att.lang.toUpperCase()} ·{" "}
+                    {formatAttachmentSize(att.sizeBytes)}
+                  </p>
+                </div>
               </button>
             ))}
           </div>
         ) : null}
 
-          {attachments.length > 0 ? (
-            <div className="flex flex-wrap justify-end gap-2">
-              {attachments.map((att, idx) => (
-                <button
-                  key={`${att.filename}-${idx}`}
-                  type="button"
-                  onClick={() => onOpenFilePreview?.(att)}
-                  title="Open in side viewer"
-                  className="inline-flex min-h-14 max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
-                >
-                  <FileText className="size-4 shrink-0 text-sky-400" />
-                  <div className="min-w-0">
-                    <p className="max-w-44 truncate font-medium leading-tight text-foreground">
-                      {att.filename}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {att.lang.toUpperCase()} ·{" "}
-                      {formatAttachmentSize(att.sizeBytes)}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          {promptText ? (
+        {promptText ? (
+          <div
+            ref={promptContainerRef}
+            className="relative max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground sm:max-w-[75%]"
+          >
             <div
               className={cn(
-                "relative text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground",
-                hasAttachments
-                  ? "px-1"
-                  : "max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 sm:max-w-[75%]"
+                isLongPrompt && !isPromptExpanded && "line-clamp-4 pr-6"
               )}
             >
-              <div
-                className={cn(
-                  isLongPrompt && !isPromptExpanded && "line-clamp-4 pr-6"
-                )}
-              >
-                {promptSegments.map((segment, segmentIndex) =>
-                  segment.kind === "quote" ? (
-                    <blockquote
-                      key={`quote-${segmentIndex}`}
-                      className="my-1 border-l-2 border-muted-foreground/40 pl-3 text-foreground/90"
-                    >
-                      {segment.content}
-                    </blockquote>
-                  ) : (
-                    <span key={`text-${segmentIndex}`}>
-                      {segment.content}
-                    </span>
-                  )
-                )}
-              </div>
-              {isLongPrompt ? (
-                <button
-                  type="button"
-                  onClick={() => setIsPromptExpanded((prev) => !prev)}
-                  aria-label={
-                    isPromptExpanded ? "Collapse text" : "Expand text"
-                  }
-                  title={isPromptExpanded ? "Collapse text" : "Expand text"}
-                  className="mt-1 ml-auto flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
-                >
-                  {isPromptExpanded ? (
-                    <ChevronUp className="size-3.5" />
-                  ) : (
-                    <ChevronDown className="size-3.5" />
-                  )}
-                </button>
-              ) : null}
+              {promptSegments.map((segment, segmentIndex) =>
+                segment.kind === "quote" ? (
+                  <blockquote
+                    key={`quote-${segmentIndex}`}
+                    className="my-1 border-l-2 border-muted-foreground/40 pl-3 text-foreground/90"
+                  >
+                    {segment.content}
+                  </blockquote>
+                ) : (
+                  <span key={`text-${segmentIndex}`}>
+                    {segment.content}
+                  </span>
+                )
+              )}
             </div>
-          ) : null}
-        </div>
+            {isLongPrompt ? (
+              <button
+                type="button"
+                onClick={() => setIsPromptExpanded((prev) => !prev)}
+                aria-label={
+                  isPromptExpanded ? "Collapse text" : "Expand text"
+                }
+                title={isPromptExpanded ? "Collapse text" : "Expand text"}
+                className="mt-1 ml-auto flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
+              >
+                {isPromptExpanded ? (
+                  <ChevronUp className="size-3.5" />
+                ) : (
+                  <ChevronDown className="size-3.5" />
+                )}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
           {meta?.branchInfo && onSwitchBranch ? (
@@ -498,6 +526,53 @@ function MessageBubbleInner({
                 <Check className="size-3" />
               ) : (
                 <Copy className="size-3" />
+              )}
+            </Button>
+          ) : null}
+
+          {!isStreaming &&
+          effectiveStatus === "COMPLETE" &&
+          text.trim().length > 0 &&
+          onToggleTts ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              disabled={ttsStatus === "loading"}
+              onClick={() => onToggleTts(message.id)}
+              className={cn(
+                "transition-opacity",
+                ttsStatus === "idle"
+                  ? "opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus:opacity-100"
+                  : "opacity-100 text-foreground"
+              )}
+              aria-label={
+                ttsStatus === "loading"
+                  ? "Synthesizing audio"
+                  : ttsStatus === "playing"
+                    ? "Pause read aloud"
+                    : ttsStatus === "paused"
+                      ? "Resume read aloud"
+                      : "Read message aloud"
+              }
+              title={
+                ttsStatus === "loading"
+                  ? "Synthesizing…"
+                  : ttsStatus === "playing"
+                    ? "Pause"
+                    : ttsStatus === "paused"
+                      ? "Resume"
+                      : "Read aloud"
+              }
+            >
+              {ttsStatus === "loading" ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : ttsStatus === "playing" ? (
+                <Pause className="size-3" />
+              ) : ttsStatus === "paused" ? (
+                <Play className="size-3 fill-current" />
+              ) : (
+                <Volume2 className="size-3" />
               )}
             </Button>
           ) : null}
@@ -681,6 +756,8 @@ function arePropsEqual(
     prev.isBusy === next.isBusy &&
     prev.isLatestUserMessage === next.isLatestUserMessage &&
     prev.isLatestMessage === next.isLatestMessage &&
+    prev.ttsStatus === next.ttsStatus &&
+    prev.onToggleTts === next.onToggleTts &&
     prev.onRetry === next.onRetry &&
     prev.onRegenerate === next.onRegenerate &&
     prev.regenerateModels === next.regenerateModels &&
@@ -688,7 +765,8 @@ function arePropsEqual(
     prev.onSwitchBranch === next.onSwitchBranch &&
     prev.onContinue === next.onContinue &&
     prev.onFork === next.onFork &&
-    prev.onOpenFilePreview === next.onOpenFilePreview
+    prev.onOpenFilePreview === next.onOpenFilePreview &&
+    prev.onOpenImageLightbox === next.onOpenImageLightbox
   );
 }
 
