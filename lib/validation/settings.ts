@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TTS_VOICE_IDS } from "@/lib/tts/voices";
 
 export const SETTINGS_SCHEMAS = {
   ollamaBaseUrl: z
@@ -28,6 +29,7 @@ export const SETTINGS_SCHEMAS = {
   sessionVersion: z.number().int().min(0),
   securityBannerDismissed: z.boolean(),
   showSuggestions: z.boolean(),
+  ttsVoice: z.enum(TTS_VOICE_IDS),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
@@ -60,6 +62,7 @@ export const patchSettingsSchema = z
     sidebarWidth: SETTINGS_SCHEMAS.sidebarWidth,
     securityBannerDismissed: SETTINGS_SCHEMAS.securityBannerDismissed,
     showSuggestions: SETTINGS_SCHEMAS.showSuggestions,
+    ttsVoice: SETTINGS_SCHEMAS.ttsVoice,
   })
   .partial()
   .strict();

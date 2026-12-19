@@ -29,13 +29,18 @@ Drift Score Rubric:
 - 0.3 to 0.6: Prerequisite dive, sibling topic, or minor clarification.
 - 0.7 to 1.0: Tangent or unrelated topic change.
 
+Summary Rules:
+- Write 1-2 concise sentences (max 280 chars) as a study-note tooltip, NOT a log entry.
+- Never start with "The user", "The assistant", or "This turn".
+- Lead with the core takeaway or concrete mechanism from the answer, then explicitly connect it to the active/parent concept (why it branches here or what it unlocks).
+
 Output JSON only:
 {
   "concept_name": "short-kebab-case-name",
   "parent_concept_name": "existing-concept-name-or-null",
   "relation": "anchor" | "prerequisite_dive" | "continue_branch" | "return_to_main" | "sibling_topic",
   "drift_score": 0.5,
-  "summary": "one-sentence summary of what this turn accomplished"
+  "summary": "Core takeaway first, connected to the active/parent concept."
 }`;
 
 const analyzeResultSchema = z.object({
@@ -51,7 +56,7 @@ const analyzeResultSchema = z.object({
     ])
     .optional(),
   drift_score: z.number().min(0).max(1).optional(),
-  summary: z.string().trim().max(200).optional(),
+  summary: z.string().trim().max(320).optional(),
 });
 
 export interface AnalyzeClassification {
@@ -73,14 +78,6 @@ export interface AnalyzeTurnResult {
   messageConcept: MessageConcept;
 }
 
-const FALLBACK_CLASSIFICATION: AnalyzeClassification = {
-  concept_name: "general",
-  parent_concept_name: null,
-  relation: "anchor",
-  drift_score: 0.0,
-  summary: null,
-};
-
 const globalForAnalyze = globalThis as typeof globalThis & {
   __hearthAnalyzeQueues?: Map<string, Promise<unknown>>;
 };
@@ -100,8 +97,8 @@ function toKebabCase(raw: string): string {
 
 export function parseAnalyzeResponse(
   raw: string | null
-): AnalyzeClassification {
-  if (!raw) return FALLBACK_CLASSIFICATION;
+): AnalyzeClassification | null {
+  if (!raw) return null;
 
   const cleaned = raw
     .replace(/```(?:json)?/gi, "")
@@ -109,11 +106,11 @@ export function parseAnalyzeResponse(
     .trim();
 
   const match = cleaned.match(/\{[\s\S]*\}/);
-  if (!match) return FALLBACK_CLASSIFICATION;
+  if (!match) return null;
 
   try {
     const parsed = analyzeResultSchema.safeParse(JSON.parse(match[0]));
-    if (!parsed.success) return FALLBACK_CLASSIFICATION;
+    if (!parsed.success) return null;
 
     const rawParent = parsed.data.parent_concept_name;
     const parentName =
@@ -129,8 +126,14 @@ export function parseAnalyzeResponse(
       summary: parsed.data.summary?.trim() || null,
     };
   } catch {
-    return FALLBACK_CLASSIFICATION;
+    return null;
   }
+}
+
+function excerptMessage(content: string, headChars = 700, tailChars = 500): string {
+  const maxLen = headChars + tailChars;
+  if (content.length <= maxLen) return content;
+  return `${content.slice(0, headChars)}\n[...]\n${content.slice(-tailChars)}`;
 }
 
 function buildAnalyzePrompt(
@@ -148,7 +151,11 @@ function buildAnalyzePrompt(
   const transcript = recentMessages
     .map(
       (m) =>
-        `${m.role === "USER" ? "User" : "Assistant"}: ${m.content.slice(0, 600)}`
+        `${m.role === "USER" ? "User" : "Assistant"}: ${
+          m.role === "ASSISTANT"
+            ? excerptMessage(m.content, 700, 500)
+            : m.content.slice(0, 600)
+        }`
     )
     .join("\n\n");
 
@@ -339,6 +346,8 @@ async function runAnalyzeTurnInternal(
     };
   } else {
     // 3. Run classifier via lib/ai/lightweight-chain.ts OUTSIDE any DB transaction.
+    // Validate JSON parseability per candidate so malformed non-empty responses
+    // trigger failover to the next provider instead of polluting the ledger.
     const raw = await runLightweightText({
       system: ANALYZE_SYSTEM_PROMPT,
       prompt: buildAnalyzePrompt(
@@ -347,11 +356,27 @@ async function runAnalyzeTurnInternal(
         activeConcept?.name ?? null
       ),
       temperature: 0.2,
-      maxOutputTokens: 160,
+      maxOutputTokens: 280,
       fallbackModelId: convData.conversation.model,
-      localNumPredict: 120,
+      localNumPredict: 240,
+      validateResponse: (text) => parseAnalyzeResponse(text) !== null,
     });
-    classification = parseAnalyzeResponse(raw);
+    const parsed = parseAnalyzeResponse(raw);
+    if (!parsed) {
+      console.warn(
+        JSON.stringify({
+          tag: "analyze:error",
+          turnId: messageId,
+          conversationId,
+          reason:
+            raw === null
+              ? "all_providers_failed_or_invalid"
+              : "parse_failed_after_validation",
+        })
+      );
+      return null;
+    }
+    classification = parsed;
   }
 
   // 4. Short SQLite transaction: resolve parent (same conversationId) -> write-once Concept -> link MessageConcept.

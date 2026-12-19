@@ -16,7 +16,7 @@ export interface AttachedImagePreview {
 export type PreviewAttachment = ParsedAttachedFile | AttachedImagePreview;
 
 const BLOCK_REGEX =
-  /\[(File|Pasted):\s*([^\]]+)\]\n(`{3,})([^\n]*)\n([\s\S]*?)\n\3(?=\n|$)/g;
+  /\[(File|Pasted):\s*([^\n]+)\]\n(`{3,})([^\n]*)\n([\s\S]*?)\n\3(?=\n|$)/g;
 
 /**
  * Extracts `[File: ...]` and `[Pasted: ...]` fenced blocks injected by

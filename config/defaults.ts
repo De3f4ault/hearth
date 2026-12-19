@@ -1,4 +1,5 @@
 import { DEFAULT_OLLAMA_BASE_URL } from "./constants";
+import { DEFAULT_TTS_VOICE } from "@/lib/tts/voices";
 import type { SettingsMap } from "@/lib/validation/settings";
 
 export const DEFAULT_SETTINGS: SettingsMap = {
@@ -20,4 +21,5 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   sessionVersion: 0,
   securityBannerDismissed: false,
   showSuggestions: true,
+  ttsVoice: DEFAULT_TTS_VOICE,
 };

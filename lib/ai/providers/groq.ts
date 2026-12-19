@@ -18,10 +18,10 @@ const GROQ_MODELS: ProviderModelMeta[] = [
     capabilities: ["tools"],
   },
   {
-    name: "qwen/qwen3-32b",
+    name: "qwen/qwen3.8-27b",
     provider: "groq",
     family: "qwen",
-    parameterSize: "32B",
+    parameterSize: "27B",
     capabilities: ["tools"],
   },
 ];

@@ -10,6 +10,7 @@ const CONTENT_SECURITY_POLICY = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
+  "media-src 'self' blob:",
   "connect-src 'self' ws: wss: http: https:",
 ].join("; ");
 
@@ -21,7 +22,12 @@ const nextConfig: NextConfig = {
       static: 180,
     },
   },
-  serverExternalPackages: ["better-sqlite3", "@prisma/adapter-better-sqlite3"],
+  serverExternalPackages: [
+    "better-sqlite3",
+    "@prisma/adapter-better-sqlite3",
+    "onnxruntime-node",
+    "phonemizer",
+  ],
   allowedDevOrigins: Array.from(
     new Set(["localhost", "127.0.0.1", ...extraDevOrigins])
   ),
